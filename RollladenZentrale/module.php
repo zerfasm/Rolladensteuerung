@@ -147,8 +147,10 @@ class RollladenZentrale extends IPSModule
         $this->RegisterVariableString('Status', 'Status', '', 270);
         if ($this->ReadPropertyBoolean('WebVisu')) {
             $this->RegisterVariableString('Visualisierung', 'Rollladen-Übersicht', '~HTMLBox', 5);
+            $this->RegisterVariableString('ProtokollAnsicht', 'Rollladen-Protokoll', '~HTMLBox', 6);
         } else {
             $this->UnregisterVariable('Visualisierung');
+            $this->UnregisterVariable('ProtokollAnsicht');
         }
 
         foreach (['Automatik', 'Zentral', 'Beschattung', 'AlarmAlleHoch', 'AbwesenheitSchliessen', 'Sturmschutz',
@@ -504,6 +506,10 @@ class RollladenZentrale extends IPSModule
         if ($this->GetValue('Visualisierung') !== $box) {
             $this->SetValue('Visualisierung', $box);
         }
+        $logBox = str_replace('?key=' . $key . '"', '?key=' . $key . '&amp;view=log"', $box);
+        if ($this->GetValue('ProtokollAnsicht') !== $logBox) {
+            $this->SetValue('ProtokollAnsicht', $logBox);
+        }
     }
 
     /** Erzeugt einen neuen Schlüssel für die Web-Übersicht (alte Adresse wird ungültig). */
@@ -631,14 +637,16 @@ class RollladenZentrale extends IPSModule
             . ':root{--accent-color:#3d8bfd;--on-accent-color:#fff;--error-color:#e5484d;--card-color:#1c2233;color-scheme:dark;}'
             . 'html,body{height:100%;}body{margin:0;padding:14px;box-sizing:border-box;background:#151a26;color:#e8ecf4;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;}'
             . '.z-root{min-height:100%;}.z-short{flex:1 1 auto;display:flex;flex-direction:column;min-height:0;}.z-short .z-log{flex:1 1 auto;max-height:none;overflow:hidden;}'
-            . '.z-root.full .z-full{flex:1 1 auto;}.z-root.full .z-tablewrap{flex:1 1 auto;max-height:none;}'
+            . '.z-root.full .z-full{flex:1 1 auto;}.z-root.logonly #closeLog,.z-root.logonly .z-chips{display:none;}.z-root.full .z-tablewrap{flex:1 1 auto;max-height:none;}'
             . '</style></head><body>' . $html
             . '<script>(function(){'
             . 'var K=' . json_encode($key) . ';'
             . 'try{history.replaceState(null,"",location.pathname);}catch(e){}'
             . 'var T=null;function post(b){b.key=K;return fetch(location.pathname,{method:"POST",cache:"no-store",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify(b)}).then(function(r){if(r.status===403||r.status===429||r.status===404){if(T){clearInterval(T);T=null;}document.body.insertAdjacentHTML("afterbegin","<p style=\\"padding:8px 12px;border-radius:8px;background:#5a2a2a\\">Verbindung abgelaufen – bitte Seite neu laden.</p>");throw new Error(r.status);}if(!r.ok){throw new Error(r.status);}return r.json();}).then(handleMessage).catch(function(){});}'
             . 'window.requestAction=function(ident,value){post({do:"action",ident:ident,value:value});};'
-            . 'handleMessage(' . json_encode($this->FullVisuData()) . ');T=setInterval(function(){post({do:"data"});},4000);'
+            . 'handleMessage(' . json_encode($this->FullVisuData()) . ');'
+            . (($_GET['view'] ?? '') === 'log' ? 'document.querySelector(".z-root").classList.add("full","logonly");' : '')
+            . 'T=setInterval(function(){post({do:"data"});},4000);'
             . '})();</script></body></html>';
     }
 

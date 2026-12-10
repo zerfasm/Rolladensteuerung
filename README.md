@@ -1,4 +1,4 @@
-# Rollladensteuerung für IP-Symcon (Version 1.5.5)
+# Rollladensteuerung für IP-Symcon (Version 1.6)
 
 Autor: Zerfasm
 
@@ -27,6 +27,8 @@ Neu in 1.5.3: Geräte im Heimnetz werden nie mehr wegen Fehlversuchen gesperrt; 
 Neu in 1.5.4: „Letzte Ereignisse“ zeigt nur noch die letzten 5 Einträge (alles Weitere unter „Protokoll öffnen“); Rollladenname einzeilig.
 
 Neu in 1.5.5: „Letzte Ereignisse“ sitzt direkt unter den Schaltern und reicht bis zur Unterkante des Bedienfelds.
+
+Neu in 1.6: Eigene Variable **„Rollladen-Protokoll“** unter der Zentrale. Sie zeigt nur die Protokolltabelle mit allen Filtern und lässt sich getrennt von der Übersicht in der Visualisierung anzeigen.
 
 Neu in 1.1: Öffnen und Schließen pro Rollladen nach Zentrale, Wochenplan, Sonnenaufgang/-untergang mit Versatz oder Kombination; Sommer/Winter-Umschaltung; optionale eigene Wochenpläne pro Rollladen.
 
