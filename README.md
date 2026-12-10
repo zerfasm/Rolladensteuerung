@@ -1,4 +1,4 @@
-# Rollladensteuerung für IP-Symcon (Version 1.5.3)
+# Rollladensteuerung für IP-Symcon (Version 1.5.5)
 
 Autor: Zerfasm
 
@@ -23,6 +23,10 @@ Neu in 1.5.1: Die Web-Übersicht füllt die volle Höhe aus (kein weißer Rand u
 Neu in 1.5.2: Behebt „Verbindung abgelehnt“ in der Kachel-Visualisierung (Einbettungssperre aus 1.5 entfernt).
 
 Neu in 1.5.3: Geräte im Heimnetz werden nie mehr wegen Fehlversuchen gesperrt; Knopf „Web-Sperren aufheben“ in der Zentrale; die Seite hört bei abgelaufenem Schlüssel auf, nachzufragen, und zeigt „bitte Seite neu laden“.
+
+Neu in 1.5.4: „Letzte Ereignisse“ zeigt nur noch die letzten 5 Einträge (alles Weitere unter „Protokoll öffnen“); Rollladenname einzeilig.
+
+Neu in 1.5.5: „Letzte Ereignisse“ sitzt direkt unter den Schaltern und reicht bis zur Unterkante des Bedienfelds.
 
 Neu in 1.1: Öffnen und Schließen pro Rollladen nach Zentrale, Wochenplan, Sonnenaufgang/-untergang mit Versatz oder Kombination; Sommer/Winter-Umschaltung; optionale eigene Wochenpläne pro Rollladen.
 

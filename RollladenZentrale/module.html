@@ -32,9 +32,12 @@
   .z-pill { font: inherit; font-size: 0.8em; border-radius: 999px; border: 1px solid rgba(127,127,127,0.4); background: none; color: inherit; padding: 4px 12px; cursor: pointer; min-height: 32px; }
   .z-pill.on { background: var(--accent-color); color: var(--on-accent-color); border-color: var(--accent-color); }
   .z-log { max-height: 260px; overflow-y: auto; font-size: 0.8em; display: flex; flex-direction: column; }
-  .z-log div { display: grid; grid-template-columns: 96px 110px minmax(0, 1fr); gap: 8px; padding: 4px 0; border-bottom: 1px solid rgba(127,127,127,0.2); }
-  .z-log .t { opacity: 0.7; }
+  .z-log div { display: grid; grid-template-columns: 110px minmax(180px, max-content) minmax(0, 1fr); gap: 8px; padding: 4px 0; border-bottom: 1px solid rgba(127,127,127,0.2); }
+  .z-log .t { opacity: 0.7; white-space: nowrap; }
+  .z-log b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .z-table td.nm, .z-table td:first-child { white-space: nowrap; }
   .z-log .e { color: var(--error-color, #d33); }
+  .z-short { padding: 10px 12px; border-radius: 12px; background: rgba(127,127,127,0.1); }
   .z-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
   .z-link { font: inherit; font-size: 0.85em; color: var(--accent-color); background: none; border: 0; cursor: pointer; padding: 6px 0; }
   .z-full { display: none; flex-direction: column; gap: 10px; }
@@ -64,12 +67,12 @@
         <button class="z-btn" data-central="3">Lüften</button>
       </div>
       <div class="z-togs" id="globals"></div>
+      <div class="z-short">
+        <div class="z-head"><p class="z-h">Letzte Ereignisse</p><button class="z-link" id="openLog">Protokoll öffnen</button></div>
+        <div class="z-log" id="log"></div>
+      </div>
     </div>
     <div class="z-right" id="detail"></div>
-  </div>
-  <div class="z-short">
-    <div class="z-head"><p class="z-h">Letzte Ereignisse</p><button class="z-link" id="openLog">Protokoll öffnen</button></div>
-    <div class="z-log" id="log"></div>
   </div>
   <div class="z-full">
     <div class="z-head"><p class="z-h">Protokoll</p><button class="z-link" id="closeLog">Zurück zur Hausübersicht</button></div>
@@ -209,7 +212,7 @@
   function renderLog() {
     // kurze Liste in der Hausübersicht
     var h = '';
-    logList.slice(0, 30).forEach(function (e) {
+    logList.slice(0, 5).forEach(function (e) {
       h += '<div><span class="t">' + esc(e.t) + '</span><b>' + esc(e.name) + '</b><span class="' + (e.result === 'Fehler' ? 'e' : '') + '">' + esc(e.action) + ' · ' + esc(e.reason) + '</span></div>';
     });
     document.getElementById('log').innerHTML = h || '<span class="z-small">Keine Einträge.</span>';

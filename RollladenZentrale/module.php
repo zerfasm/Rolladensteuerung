@@ -630,7 +630,7 @@ class RollladenZentrale extends IPSModule
             . '<title>Rollladensteuerung</title><style>'
             . ':root{--accent-color:#3d8bfd;--on-accent-color:#fff;--error-color:#e5484d;--card-color:#1c2233;color-scheme:dark;}'
             . 'html,body{height:100%;}body{margin:0;padding:14px;box-sizing:border-box;background:#151a26;color:#e8ecf4;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;}'
-            . '.z-root{min-height:100%;}.z-short{flex:1 1 auto;display:flex;flex-direction:column;min-height:0;}.z-short .z-log{flex:1 1 auto;max-height:none;}'
+            . '.z-root{min-height:100%;}.z-short{flex:1 1 auto;display:flex;flex-direction:column;min-height:0;}.z-short .z-log{flex:1 1 auto;max-height:none;overflow:hidden;}'
             . '.z-root.full .z-full{flex:1 1 auto;}.z-root.full .z-tablewrap{flex:1 1 auto;max-height:none;}'
             . '</style></head><body>' . $html
             . '<script>(function(){'
