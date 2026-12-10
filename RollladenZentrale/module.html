@@ -209,7 +209,7 @@
   function renderLog() {
     // kurze Liste in der Hausübersicht
     var h = '';
-    logList.slice(0, 8).forEach(function (e) {
+    logList.slice(0, 30).forEach(function (e) {
       h += '<div><span class="t">' + esc(e.t) + '</span><b>' + esc(e.name) + '</b><span class="' + (e.result === 'Fehler' ? 'e' : '') + '">' + esc(e.action) + ' · ' + esc(e.reason) + '</span></div>';
     });
     document.getElementById('log').innerHTML = h || '<span class="z-small">Keine Einträge.</span>';

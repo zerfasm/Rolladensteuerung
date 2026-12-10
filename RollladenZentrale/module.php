@@ -108,6 +108,10 @@ class RollladenZentrale extends IPSModule
         $this->RegisterAttributeString('LastBroadcast', '');
         $this->RegisterAttributeString('HookKey', '');
         $this->RegisterPropertyBoolean('WebVisu', true);
+        $this->RegisterPropertyBoolean('WebLocalOnly', false);
+        $this->RegisterPropertyString('WebUser', '');
+        $this->RegisterPropertyString('WebPassword', '');
+        $this->RegisterAttributeString('HookFails', '{}');
 
         $this->RegisterTimer('Update', 0, 'ROLZ_Update($_IPS[\'TARGET\']);');
 
@@ -444,7 +448,8 @@ class RollladenZentrale extends IPSModule
         }
         $this->PatchForm($form['actions'], 'LogList', 'values', $logRows);
         $this->PatchForm($form['elements'], 'WebVisuInfo', 'caption', $this->ReadPropertyBoolean('WebVisu') && $this->ReadAttributeString('HookKey') !== ''
-            ? 'Die Übersicht steckt fertig in der Variable „Rollladen-Übersicht“ (unter dieser Instanz). Direkt im Browser: ' . $this->HookAddress()
+            ? 'Die Übersicht steckt fertig in der Variable „Rollladen-Übersicht“ (unter dieser Instanz). Im Heimnetz: ' . $this->HookAddress()
+              . ($this->ConnectAddress() !== '' ? '  ·  Von unterwegs (verschlüsselt über Symcon Connect): ' . $this->ConnectAddress() : '  ·  Für unterwegs Symcon Connect aktivieren, Port 3777 nicht im Router freigeben.')
             : '');
         $this->PatchForm($form['elements'], 'VacationInfo', 'caption', $vacText ? 'Geladene Ferien: ' . implode(', ', array_slice($vacText, 0, 6)) : 'Noch keine Ferien geladen.');
         $this->PatchForm($form['elements'], 'HolidayInfo', 'caption', 'Feiertage ' . date('Y') . ': ' . implode(', ', array_map(function ($d, $n) {
@@ -468,8 +473,8 @@ class RollladenZentrale extends IPSModule
             return;
         }
         $key = $this->ReadAttributeString('HookKey');
-        if (strlen($key) < 16) {
-            $key = bin2hex(random_bytes(12));
+        if (strlen($key) < 64) {
+            $key = bin2hex(random_bytes(32));
             $this->WriteAttributeString('HookKey', $key);
         }
         $ids = IPS_GetInstanceListByModuleID('{015A6EB8-D6E5-4B93-B496-0D3F77AE9FE1}');
@@ -495,7 +500,7 @@ class RollladenZentrale extends IPSModule
             }
         }
         $url = $this->HookPath() . '?key=' . $key;
-        $box = '<iframe src="' . $url . '" style="width:100%;height:78vh;min-height:640px;border:0;border-radius:12px;"></iframe>';
+        $box = '<iframe src="' . $url . '" style="display:block;width:100%;height:calc(100vh - 16px);min-height:600px;border:0;border-radius:12px;background:#151a26;"></iframe>';
         if ($this->GetValue('Visualisierung') !== $box) {
             $this->SetValue('Visualisierung', $box);
         }
@@ -510,6 +515,22 @@ class RollladenZentrale extends IPSModule
         if (method_exists($this, 'ReloadForm')) {
             $this->ReloadForm();
         }
+    }
+
+    private function ConnectAddress(): string
+    {
+        if (!function_exists('CC_GetUrl')) {
+            return '';
+        }
+        $ids = IPS_GetInstanceListByModuleID('{9486D575-BE8C-4ED8-B5B5-20930E26DE6F}');
+        if (count($ids) === 0) {
+            return '';
+        }
+        $url = (string) @CC_GetUrl($ids[0]);
+        if ($url === '') {
+            return '';
+        }
+        return rtrim($url, '/') . $this->HookPath() . '?key=' . $this->ReadAttributeString('HookKey');
     }
 
     private function HookAddress(): string
@@ -528,44 +549,160 @@ class RollladenZentrale extends IPSModule
 
     protected function ProcessHookData()
     {
+        // Sicherheits-Header für jede Antwort
+        header('Cache-Control: no-store');
+        header('X-Content-Type-Options: nosniff');
+        header('Referrer-Policy: no-referrer');
+        header("Content-Security-Policy: frame-ancestors 'self'");
+        header('X-Frame-Options: SAMEORIGIN');
+
+        $ip = (string) ($_SERVER['REMOTE_ADDR'] ?? '');
+        if (!$this->ReadPropertyBoolean('WebVisu')) {
+            $this->HookDeny(404, 'Nicht verfügbar');
+            return;
+        }
+        if ($this->ReadPropertyBoolean('WebLocalOnly') && !$this->IsLocalAddress($ip)) {
+            $this->HookDeny(403, 'Nur im Heimnetz erlaubt');
+            return;
+        }
+        if ($this->HookLocked($ip)) {
+            $this->HookDeny(429, 'Zu viele Fehlversuche, bitte später erneut versuchen');
+            return;
+        }
+
+        // optional zusätzlich Benutzer/Passwort (HTTP Basic)
+        $user = $this->ReadPropertyString('WebUser');
+        $pass = $this->ReadPropertyString('WebPassword');
+        if ($user !== '' || $pass !== '') {
+            $u = (string) ($_SERVER['PHP_AUTH_USER'] ?? '');
+            $p = (string) ($_SERVER['PHP_AUTH_PW'] ?? '');
+            if (!hash_equals($user, $u) || !hash_equals($pass, $p)) {
+                if ($u !== '' || $p !== '') {
+                    $this->HookFailed($ip, 'falsches Passwort');
+                }
+                header('WWW-Authenticate: Basic realm="Rollladensteuerung", charset="UTF-8"');
+                $this->HookDeny(401, 'Anmeldung erforderlich');
+                return;
+            }
+        }
+
         $key = $this->ReadAttributeString('HookKey');
-        if (!$this->ReadPropertyBoolean('WebVisu') || strlen($key) < 16 || !hash_equals($key, (string) ($_GET['key'] ?? ''))) {
-            http_response_code(403);
-            echo 'Zugriff verweigert';
-            return;
-        }
-        $do = (string) ($_GET['do'] ?? '');
-        if ($do === 'data') {
-            header('Content-Type: application/json; charset=utf-8');
-            header('Cache-Control: no-store');
-            echo json_encode($this->FullVisuData());
-            return;
-        }
-        if ($do === 'action') {
-            $ident = (string) ($_GET['ident'] ?? '');
-            $value = (string) ($_GET['value'] ?? '');
-            if (in_array($ident, ['Zentral', 'VisuToggle', 'VisuShutter'], true)) {
-                $this->RequestAction($ident, $ident === 'Zentral' ? (int) $value : $value);
+        $method = strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET'));
+
+        // Daten und Befehle nur per POST mit JSON-Body (Schlüssel nicht in der URL, Schutz vor fremden Seiten/CSRF)
+        if ($method === 'POST') {
+            $body = json_decode((string) file_get_contents('php://input'), true);
+            if (!is_array($body) || strlen($key) < 32 || !hash_equals($key, (string) ($body['key'] ?? ''))) {
+                $this->HookFailed($ip, 'falscher Schlüssel');
+                $this->HookDeny(403, 'Zugriff verweigert');
+                return;
+            }
+            $origin = (string) ($_SERVER['HTTP_ORIGIN'] ?? '');
+            $host = (string) ($_SERVER['HTTP_HOST'] ?? '');
+            if ($origin !== '' && $host !== '' && parse_url($origin, PHP_URL_HOST) !== parse_url('http://' . $host, PHP_URL_HOST)) {
+                $this->HookDeny(403, 'Fremde Herkunft');
+                return;
+            }
+            $this->HookSuccess($ip);
+            if (($body['do'] ?? '') === 'action') {
+                $ident = (string) ($body['ident'] ?? '');
+                $value = $body['value'] ?? '';
+                if (in_array($ident, ['Zentral', 'VisuToggle', 'VisuShutter'], true)) {
+                    $this->RequestAction($ident, $ident === 'Zentral' ? (int) $value : (string) $value);
+                }
             }
             header('Content-Type: application/json; charset=utf-8');
             echo json_encode($this->FullVisuData());
             return;
         }
+
+        // Seite selbst: Schlüssel einmalig im Aufruf (steckt in der Variable), danach nur noch im Speicher der Seite
+        if (strlen($key) < 32 || !hash_equals($key, (string) ($_GET['key'] ?? ''))) {
+            $this->HookFailed($ip, 'falscher Schlüssel');
+            $this->HookDeny(403, 'Zugriff verweigert');
+            return;
+        }
+        $this->HookSuccess($ip);
         header('Content-Type: text/html; charset=utf-8');
-        header('Cache-Control: no-store');
         $html = file_get_contents(__DIR__ . '/module.html');
         echo '<!DOCTYPE html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
+            . '<meta name="referrer" content="no-referrer"><meta name="robots" content="noindex,nofollow">'
             . '<title>Rollladensteuerung</title><style>'
             . ':root{--accent-color:#3d8bfd;--on-accent-color:#fff;--error-color:#e5484d;--card-color:#1c2233;color-scheme:dark;}'
-            . 'body{margin:0;padding:14px;background:#151a26;color:#e8ecf4;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;}'
+            . 'html,body{height:100%;}body{margin:0;padding:14px;box-sizing:border-box;background:#151a26;color:#e8ecf4;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;}'
+            . '.z-root{min-height:100%;}.z-short{flex:1 1 auto;display:flex;flex-direction:column;min-height:0;}.z-short .z-log{flex:1 1 auto;max-height:none;}'
+            . '.z-root.full .z-full{flex:1 1 auto;}.z-root.full .z-tablewrap{flex:1 1 auto;max-height:none;}'
             . '</style></head><body>' . $html
-            . '<script>'
-            . 'var HOOK_KEY=' . json_encode($key) . ';'
-            . 'function hookUrl(q){return location.pathname+"?key="+encodeURIComponent(HOOK_KEY)+"&"+q;}'
-            . 'function requestAction(ident,value){fetch(hookUrl("do=action&ident="+encodeURIComponent(ident)+"&value="+encodeURIComponent(value)),{cache:"no-store"}).then(function(r){return r.json();}).then(handleMessage).catch(function(){});}'
-            . 'function poll(){fetch(hookUrl("do=data"),{cache:"no-store"}).then(function(r){return r.json();}).then(handleMessage).catch(function(){});}'
-            . 'handleMessage(' . json_encode($this->FullVisuData()) . ');setInterval(poll,4000);'
-            . '</script></body></html>';
+            . '<script>(function(){'
+            . 'var K=' . json_encode($key) . ';'
+            . 'try{history.replaceState(null,"",location.pathname);}catch(e){}'
+            . 'function post(b){b.key=K;return fetch(location.pathname,{method:"POST",cache:"no-store",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify(b)}).then(function(r){if(!r.ok){throw new Error(r.status);}return r.json();}).then(handleMessage).catch(function(){});}'
+            . 'window.requestAction=function(ident,value){post({do:"action",ident:ident,value:value});};'
+            . 'handleMessage(' . json_encode($this->FullVisuData()) . ');setInterval(function(){post({do:"data"});},4000);'
+            . '})();</script></body></html>';
+    }
+
+    private function HookDeny(int $code, string $text)
+    {
+        http_response_code($code);
+        header('Content-Type: text/plain; charset=utf-8');
+        echo $text;
+    }
+
+    private function IsLocalAddress(string $ip): bool
+    {
+        if ($ip === '') {
+            return false;
+        }
+        return filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) === false;
+    }
+
+    private function HookFails(): array
+    {
+        $f = json_decode($this->ReadAttributeString('HookFails'), true);
+        $now = time();
+        $out = [];
+        foreach (is_array($f) ? $f : [] as $ip => $e) {
+            if (($e['until'] ?? 0) > $now || ($e['last'] ?? 0) > $now - 900) {
+                $out[$ip] = $e;
+            }
+        }
+        return $out;
+    }
+
+    private function HookLocked(string $ip): bool
+    {
+        $f = $this->HookFails();
+        return isset($f[$ip]) && ($f[$ip]['until'] ?? 0) > time();
+    }
+
+    private function HookFailed(string $ip, string $why)
+    {
+        $f = $this->HookFails();
+        $e = $f[$ip] ?? ['count' => 0, 'last' => 0, 'until' => 0];
+        $e['count']++;
+        $e['last'] = time();
+        if ($e['count'] >= 5) {
+            $e['until'] = time() + 15 * 60;
+            $e['count'] = 0;
+            $this->AddLog('Zentrale', 'Web-Zugriff gesperrt', '5 Fehlversuche von ' . $ip . ' (' . $why . '), Sperre 15 min', 'Webseite', 'Fehler', 'Sicherheit');
+            $this->Notify('error', 'Rollladensteuerung', 'Web-Zugriff von ' . $ip . ' nach 5 Fehlversuchen gesperrt');
+        }
+        $f[$ip] = $e;
+        if (count($f) > 200) {
+            $f = array_slice($f, -200, null, true);
+        }
+        $this->WriteAttributeString('HookFails', json_encode($f));
+        usleep(500000);
+    }
+
+    private function HookSuccess(string $ip)
+    {
+        $f = $this->HookFails();
+        if (isset($f[$ip])) {
+            unset($f[$ip]);
+            $this->WriteAttributeString('HookFails', json_encode($f));
+        }
     }
 
     public function GetVisualizationTile()

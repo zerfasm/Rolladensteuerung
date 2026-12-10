@@ -1,4 +1,4 @@
-# Rollladensteuerung für IP-Symcon (Version 1.4.1)
+# Rollladensteuerung für IP-Symcon (Version 1.5.1)
 
 Autor: Zerfasm
 
@@ -15,6 +15,10 @@ Neu in 1.3: Volle Protokollansicht in der Kachel der Zentrale (Link „Protokoll
 Neu in 1.4: Die komplette Übersicht (Hausübersicht, Bedienfeld, Protokoll) gibt es zusätzlich als Webseite. Die Zentrale legt dafür die Variable **„Rollladen-Übersicht“** an. Sie funktioniert im WebFront, in der Kachel-Visualisierung und in der App, auch wenn die HTML-Kachel nicht angezeigt wird.
 
 Neu in 1.4.1: Knopf „Neuen Schlüssel erzeugen“ in der Zentrale; das Formular zeigt die fertige Browser-Adresse mit IP an. Die Adresse muss man nie eintippen: die Variable „Rollladen-Übersicht“ enthält sie bereits.
+
+Neu in 1.5: Web-Übersicht abgesichert für den Zugriff von unterwegs (siehe Abschnitt „Sicherheit der Web-Übersicht“).
+
+Neu in 1.5.1: Die Web-Übersicht füllt die volle Höhe aus (kein weißer Rand unten), die Ereignisliste nutzt den freien Platz.
 
 Neu in 1.1: Öffnen und Schließen pro Rollladen nach Zentrale, Wochenplan, Sonnenaufgang/-untergang mit Versatz oder Kombination; Sommer/Winter-Umschaltung; optionale eigene Wochenpläne pro Rollladen.
 
@@ -175,6 +179,16 @@ Hier findest du es:
 - **Skript:** `ROLZ_GetLog(<ID der Zentrale>)` liefert alles als JSON.
 
 ---
+
+## 5a. Sicherheit der Web-Übersicht
+
+- **Von unterwegs nur über Symcon Connect** (HTTPS, verschlüsselt). Die Variable „Rollladen-Übersicht“ funktioniert dort automatisch. **Port 3777 nicht im Router freigeben.**
+- **Langer Zufallsschlüssel** (256 Bit). Er steckt nur in der Variable; die Seite entfernt ihn nach dem Laden aus der Adresse. Daten und Befehle laufen danach per POST, der Schlüssel steht also nicht in Server- oder Proxy-Protokollen.
+- **Schutz vor fremden Webseiten:** Befehle nur per POST mit JSON und Prüfung der Herkunft (CSRF-Schutz); die Seite darf nicht in fremde Seiten eingebettet werden.
+- **Sperre bei Fehlversuchen:** nach 5 falschen Versuchen wird die Adresse des Angreifers für 15 Minuten gesperrt, mit Eintrag im Protokoll (Art „Sicherheit“) und Push-Meldung (falls „Fehler“ als Push aktiv ist).
+- **Optional Benutzer und Passwort** zusätzlich zum Schlüssel (Zentrale › Funk, Protokoll, Meldungen).
+- **Optional „Nur im Heimnetz erlauben“**: sperrt alle Zugriffe von außen, auch über Connect.
+- **Neuen Schlüssel erzeugen**, wenn die Adresse einmal in falsche Hände geraten sein könnte. Die Variable wird automatisch umgestellt.
 
 ## 6. Hinweise
 
