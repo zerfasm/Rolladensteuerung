@@ -131,7 +131,9 @@
                 ] },
                 { "type": "RowLayout", "items": [
                     { "type": "NumberSpinner", "name": "LogSize", "caption": "Protokolleinträge", "minimum": 10, "maximum": 5000 },
-                    { "type": "CheckBox", "name": "LogFile", "caption": "zusätzlich als Textdatei pro Monat im Log-Ordner" }
+                    { "type": "CheckBox", "name": "LogFile", "caption": "zusätzlich als Textdatei pro Monat im Log-Ordner" },
+                    { "type": "CheckBox", "name": "WebVisu", "caption": "Übersicht als Webseite bereitstellen (Variable „Rollladen-Übersicht“ für WebFront und Kachel-Visualisierung)" },
+                    { "type": "Label", "name": "WebVisuInfo", "caption": "" }
                 ] },
                 { "type": "SelectInstance", "name": "NotifyInstance", "caption": "Visualisierung für Push-Meldungen" },
                 { "type": "RowLayout", "items": [

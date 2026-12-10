@@ -106,6 +106,8 @@ class RollladenZentrale extends IPSModule
         $this->RegisterAttributeInteger('PhaseId', 1);
         $this->RegisterAttributeInteger('PhaseIdNormal', 1);
         $this->RegisterAttributeString('LastBroadcast', '');
+        $this->RegisterAttributeString('HookKey', '');
+        $this->RegisterPropertyBoolean('WebVisu', true);
 
         $this->RegisterTimer('Update', 0, 'ROLZ_Update($_IPS[\'TARGET\']);');
 
@@ -139,6 +141,11 @@ class RollladenZentrale extends IPSModule
         $this->RegisterVariableBoolean('SturmAktiv', 'Sturm', 'ROL.Warning', 250);
         $this->RegisterVariableBoolean('AlarmAktiv', 'Alarm', 'ROL.Warning', 260);
         $this->RegisterVariableString('Status', 'Status', '', 270);
+        if ($this->ReadPropertyBoolean('WebVisu')) {
+            $this->RegisterVariableString('Visualisierung', 'Rollladen-Übersicht', '~HTMLBox', 5);
+        } else {
+            $this->UnregisterVariable('Visualisierung');
+        }
 
         foreach (['Automatik', 'Zentral', 'Beschattung', 'AlarmAlleHoch', 'AbwesenheitSchliessen', 'Sturmschutz',
             'Sommerlueften', 'Urlaubsmodus', 'HomeofficeHeute', 'FeiertagManuell', 'FerienManuell'] as $ident) {
@@ -171,6 +178,7 @@ class RollladenZentrale extends IPSModule
         }
 
         $this->EnsurePlans();
+        $this->SetupWebVisu();
         $this->SetTimerInterval('Update', 60 * 1000);
         $this->Update();
     }
@@ -435,11 +443,104 @@ class RollladenZentrale extends IPSModule
             $logRows[] = $row;
         }
         $this->PatchForm($form['actions'], 'LogList', 'values', $logRows);
+        $this->PatchForm($form['elements'], 'WebVisuInfo', 'caption', $this->ReadPropertyBoolean('WebVisu') && $this->ReadAttributeString('HookKey') !== ''
+            ? 'Direkt im Browser: http://<IP von Symcon>:3777' . $this->HookPath() . '?key=' . $this->ReadAttributeString('HookKey')
+            : '');
         $this->PatchForm($form['elements'], 'VacationInfo', 'caption', $vacText ? 'Geladene Ferien: ' . implode(', ', array_slice($vacText, 0, 6)) : 'Noch keine Ferien geladen.');
         $this->PatchForm($form['elements'], 'HolidayInfo', 'caption', 'Feiertage ' . date('Y') . ': ' . implode(', ', array_map(function ($d, $n) {
             return date('d.m.', strtotime($d)) . ' ' . $n;
         }, array_keys($this->Holidays((int) date('Y'))), $this->Holidays((int) date('Y')))));
         return json_encode($form);
+    }
+
+    // ------------------------------------------------------------------
+    // Web-Visualisierung über WebHook (funktioniert in WebFront, Kachel-Visu und App)
+    // ------------------------------------------------------------------
+
+    private function HookPath(): string
+    {
+        return '/hook/rollladen' . $this->InstanceID;
+    }
+
+    private function SetupWebVisu()
+    {
+        if (!$this->ReadPropertyBoolean('WebVisu')) {
+            return;
+        }
+        $key = $this->ReadAttributeString('HookKey');
+        if (strlen($key) < 16) {
+            $key = bin2hex(random_bytes(12));
+            $this->WriteAttributeString('HookKey', $key);
+        }
+        $ids = IPS_GetInstanceListByModuleID('{015A6EB8-D6E5-4B93-B496-0D3F77AE9FE1}');
+        if (count($ids) > 0) {
+            $hooks = json_decode(IPS_GetProperty($ids[0], 'Hooks'), true) ?: [];
+            $found = false;
+            foreach ($hooks as $i => $h) {
+                if ($h['Hook'] === $this->HookPath()) {
+                    $found = true;
+                    if ($h['TargetID'] !== $this->InstanceID) {
+                        $hooks[$i]['TargetID'] = $this->InstanceID;
+                        $found = false;
+                    }
+                }
+            }
+            if (!$found) {
+                $hooks = array_values(array_filter($hooks, function ($h) {
+                    return $h['Hook'] !== $this->HookPath();
+                }));
+                $hooks[] = ['Hook' => $this->HookPath(), 'TargetID' => $this->InstanceID];
+                IPS_SetProperty($ids[0], 'Hooks', json_encode($hooks));
+                IPS_ApplyChanges($ids[0]);
+            }
+        }
+        $url = $this->HookPath() . '?key=' . $key;
+        $box = '<iframe src="' . $url . '" style="width:100%;height:78vh;min-height:640px;border:0;border-radius:12px;"></iframe>';
+        if ($this->GetValue('Visualisierung') !== $box) {
+            $this->SetValue('Visualisierung', $box);
+        }
+    }
+
+    protected function ProcessHookData()
+    {
+        $key = $this->ReadAttributeString('HookKey');
+        if (!$this->ReadPropertyBoolean('WebVisu') || strlen($key) < 16 || !hash_equals($key, (string) ($_GET['key'] ?? ''))) {
+            http_response_code(403);
+            echo 'Zugriff verweigert';
+            return;
+        }
+        $do = (string) ($_GET['do'] ?? '');
+        if ($do === 'data') {
+            header('Content-Type: application/json; charset=utf-8');
+            header('Cache-Control: no-store');
+            echo json_encode($this->FullVisuData());
+            return;
+        }
+        if ($do === 'action') {
+            $ident = (string) ($_GET['ident'] ?? '');
+            $value = (string) ($_GET['value'] ?? '');
+            if (in_array($ident, ['Zentral', 'VisuToggle', 'VisuShutter'], true)) {
+                $this->RequestAction($ident, $ident === 'Zentral' ? (int) $value : $value);
+            }
+            header('Content-Type: application/json; charset=utf-8');
+            echo json_encode($this->FullVisuData());
+            return;
+        }
+        header('Content-Type: text/html; charset=utf-8');
+        header('Cache-Control: no-store');
+        $html = file_get_contents(__DIR__ . '/module.html');
+        echo '<!DOCTYPE html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
+            . '<title>Rollladensteuerung</title><style>'
+            . ':root{--accent-color:#3d8bfd;--on-accent-color:#fff;--error-color:#e5484d;--card-color:#1c2233;color-scheme:dark;}'
+            . 'body{margin:0;padding:14px;background:#151a26;color:#e8ecf4;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;}'
+            . '</style></head><body>' . $html
+            . '<script>'
+            . 'var HOOK_KEY=' . json_encode($key) . ';'
+            . 'function hookUrl(q){return location.pathname+"?key="+encodeURIComponent(HOOK_KEY)+"&"+q;}'
+            . 'function requestAction(ident,value){fetch(hookUrl("do=action&ident="+encodeURIComponent(ident)+"&value="+encodeURIComponent(value)),{cache:"no-store"}).then(function(r){return r.json();}).then(handleMessage).catch(function(){});}'
+            . 'function poll(){fetch(hookUrl("do=data"),{cache:"no-store"}).then(function(r){return r.json();}).then(handleMessage).catch(function(){});}'
+            . 'handleMessage(' . json_encode($this->FullVisuData()) . ');setInterval(poll,4000);'
+            . '</script></body></html>';
     }
 
     public function GetVisualizationTile()

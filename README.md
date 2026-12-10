@@ -1,4 +1,4 @@
-# Rollladensteuerung für IP-Symcon (Version 1.3)
+# Rollladensteuerung für IP-Symcon (Version 1.4)
 
 Autor: Zerfasm
 
@@ -11,6 +11,8 @@ Neu in 1.2.2: Behebt die Meldung „InstanceInterface is not available“ beim A
 Neu in 1.2.3: UNREACH sperrt keine Fahrt mehr. Meldet die CCU den Aktor als nicht erreichbar, wird der Befehl trotzdem gesendet und nur eine Warnung ins Protokoll geschrieben. Ob der Rollladen wirklich angekommen ist, prüft weiterhin die Fahrtüberwachung. Wichtig: UNREACH wählen, nicht STICKY_UNREACH (bleibt bis zur Bestätigung in der CCU auf true).
 
 Neu in 1.3: Volle Protokollansicht in der Kachel der Zentrale (Link „Protokoll öffnen“) mit Filtern nach Art, Rollladen und Zeitraum. Zusätzlich Protokoll-Liste im Konfigurationsformular der Zentrale (unten).
+
+Neu in 1.4: Die komplette Übersicht (Hausübersicht, Bedienfeld, Protokoll) gibt es zusätzlich als Webseite. Die Zentrale legt dafür die Variable **„Rollladen-Übersicht“** an. Sie funktioniert im WebFront, in der Kachel-Visualisierung und in der App, auch wenn die HTML-Kachel nicht angezeigt wird.
 
 Neu in 1.1: Öffnen und Schließen pro Rollladen nach Zentrale, Wochenplan, Sonnenaufgang/-untergang mit Versatz oder Kombination; Sommer/Winter-Umschaltung; optionale eigene Wochenpläne pro Rollladen.
 
@@ -109,6 +111,8 @@ So bindest du die Kacheln ein (IP-Symcon 9):
 3. **Kachel hinzufügen › Objekt** wählen und die Instanz **Rollladen-Zentrale** auswählen. Kachelgröße möglichst breit (z. B. 4 × 3), damit Hausübersicht und Bedienfeld nebeneinander passen.
 4. Optional jeden Rollladen genauso als eigene Kachel hinzufügen.
 5. Bearbeiten beenden.
+
+**Einfachster Weg (ab 1.4):** Unter der Instanz Rollladen-Zentrale gibt es die Variable **„Rollladen-Übersicht“**. Diese Variable (oder einen Link darauf) in die Kategorie legen, die deine Visualisierung anzeigt. Beim Antippen öffnet sich die komplette Übersicht. Die Adresse zum direkten Öffnen im Browser steht im Formular der Zentrale unter „Funk, Protokoll, Meldungen“. Sie enthält einen geheimen Schlüssel, ohne den die Seite nicht aufgeht.
 
 - Die **Zentrale-Kachel** zeigt die Hausübersicht mit animierten Fenstern, das Bedienfeld des ausgewählten Rollladens, Zentraltasten, Schalter und die letzten Ereignisse. Über **„Protokoll öffnen“** wechselt sie in die volle Protokollansicht.
 - Jeden Rollladen kann man zusätzlich einzeln als Kachel einbinden: großes Fenster, Position 0–100 %, Schieberegler, Auf/Stopp/Ab/Lüften, Schalter und letzte Ereignisse.
