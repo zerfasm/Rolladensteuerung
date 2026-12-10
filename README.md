@@ -1,4 +1,4 @@
-# Rollladensteuerung für IP-Symcon (Version 1.4)
+# Rollladensteuerung für IP-Symcon (Version 1.4.1)
 
 Autor: Zerfasm
 
@@ -13,6 +13,8 @@ Neu in 1.2.3: UNREACH sperrt keine Fahrt mehr. Meldet die CCU den Aktor als nich
 Neu in 1.3: Volle Protokollansicht in der Kachel der Zentrale (Link „Protokoll öffnen“) mit Filtern nach Art, Rollladen und Zeitraum. Zusätzlich Protokoll-Liste im Konfigurationsformular der Zentrale (unten).
 
 Neu in 1.4: Die komplette Übersicht (Hausübersicht, Bedienfeld, Protokoll) gibt es zusätzlich als Webseite. Die Zentrale legt dafür die Variable **„Rollladen-Übersicht“** an. Sie funktioniert im WebFront, in der Kachel-Visualisierung und in der App, auch wenn die HTML-Kachel nicht angezeigt wird.
+
+Neu in 1.4.1: Knopf „Neuen Schlüssel erzeugen“ in der Zentrale; das Formular zeigt die fertige Browser-Adresse mit IP an. Die Adresse muss man nie eintippen: die Variable „Rollladen-Übersicht“ enthält sie bereits.
 
 Neu in 1.1: Öffnen und Schließen pro Rollladen nach Zentrale, Wochenplan, Sonnenaufgang/-untergang mit Versatz oder Kombination; Sommer/Winter-Umschaltung; optionale eigene Wochenpläne pro Rollladen.
 

@@ -444,7 +444,7 @@ class RollladenZentrale extends IPSModule
         }
         $this->PatchForm($form['actions'], 'LogList', 'values', $logRows);
         $this->PatchForm($form['elements'], 'WebVisuInfo', 'caption', $this->ReadPropertyBoolean('WebVisu') && $this->ReadAttributeString('HookKey') !== ''
-            ? 'Direkt im Browser: http://<IP von Symcon>:3777' . $this->HookPath() . '?key=' . $this->ReadAttributeString('HookKey')
+            ? 'Die Übersicht steckt fertig in der Variable „Rollladen-Übersicht“ (unter dieser Instanz). Direkt im Browser: ' . $this->HookAddress()
             : '');
         $this->PatchForm($form['elements'], 'VacationInfo', 'caption', $vacText ? 'Geladene Ferien: ' . implode(', ', array_slice($vacText, 0, 6)) : 'Noch keine Ferien geladen.');
         $this->PatchForm($form['elements'], 'HolidayInfo', 'caption', 'Feiertage ' . date('Y') . ': ' . implode(', ', array_map(function ($d, $n) {
@@ -499,6 +499,31 @@ class RollladenZentrale extends IPSModule
         if ($this->GetValue('Visualisierung') !== $box) {
             $this->SetValue('Visualisierung', $box);
         }
+    }
+
+    /** Erzeugt einen neuen Schlüssel für die Web-Übersicht (alte Adresse wird ungültig). */
+    public function NewVisuKey()
+    {
+        $this->WriteAttributeString('HookKey', '');
+        $this->SetupWebVisu();
+        $this->AddLog('Zentrale', 'Neuer Schlüssel für die Übersicht', 'Bedienung', 'Konsole', 'erreicht', 'Planwechsel');
+        if (method_exists($this, 'ReloadForm')) {
+            $this->ReloadForm();
+        }
+    }
+
+    private function HookAddress(): string
+    {
+        $ip = '<IP von Symcon>';
+        if (function_exists('Sys_GetNetworkInfo')) {
+            foreach (@Sys_GetNetworkInfo() ?: [] as $n) {
+                if (!empty($n['IP']) && $n['IP'] !== '127.0.0.1' && $n['IP'] !== '0.0.0.0') {
+                    $ip = $n['IP'];
+                    break;
+                }
+            }
+        }
+        return 'http://' . $ip . ':3777' . $this->HookPath() . '?key=' . $this->ReadAttributeString('HookKey');
     }
 
     protected function ProcessHookData()
