@@ -553,8 +553,8 @@ class RollladenZentrale extends IPSModule
         header('Cache-Control: no-store');
         header('X-Content-Type-Options: nosniff');
         header('Referrer-Policy: no-referrer');
-        header("Content-Security-Policy: frame-ancestors 'self'");
-        header('X-Frame-Options: SAMEORIGIN');
+        // Kein X-Frame-Options/frame-ancestors: die Kachel-Visualisierung bettet HTMLBoxen in eigene
+        // (teils sandboxed) Frames ein, das würde die eigene Übersicht blockieren. Schutz erfolgt über den Schlüssel.
 
         $ip = (string) ($_SERVER['REMOTE_ADDR'] ?? '');
         if (!$this->ReadPropertyBoolean('WebVisu')) {

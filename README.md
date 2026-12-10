@@ -1,4 +1,4 @@
-# Rollladensteuerung für IP-Symcon (Version 1.5.1)
+# Rollladensteuerung für IP-Symcon (Version 1.5.2)
 
 Autor: Zerfasm
 
@@ -19,6 +19,8 @@ Neu in 1.4.1: Knopf „Neuen Schlüssel erzeugen“ in der Zentrale; das Formula
 Neu in 1.5: Web-Übersicht abgesichert für den Zugriff von unterwegs (siehe Abschnitt „Sicherheit der Web-Übersicht“).
 
 Neu in 1.5.1: Die Web-Übersicht füllt die volle Höhe aus (kein weißer Rand unten), die Ereignisliste nutzt den freien Platz.
+
+Neu in 1.5.2: Behebt „Verbindung abgelehnt“ in der Kachel-Visualisierung (Einbettungssperre aus 1.5 entfernt).
 
 Neu in 1.1: Öffnen und Schließen pro Rollladen nach Zentrale, Wochenplan, Sonnenaufgang/-untergang mit Versatz oder Kombination; Sommer/Winter-Umschaltung; optionale eigene Wochenpläne pro Rollladen.
 
@@ -184,7 +186,7 @@ Hier findest du es:
 
 - **Von unterwegs nur über Symcon Connect** (HTTPS, verschlüsselt). Die Variable „Rollladen-Übersicht“ funktioniert dort automatisch. **Port 3777 nicht im Router freigeben.**
 - **Langer Zufallsschlüssel** (256 Bit). Er steckt nur in der Variable; die Seite entfernt ihn nach dem Laden aus der Adresse. Daten und Befehle laufen danach per POST, der Schlüssel steht also nicht in Server- oder Proxy-Protokollen.
-- **Schutz vor fremden Webseiten:** Befehle nur per POST mit JSON und Prüfung der Herkunft (CSRF-Schutz); die Seite darf nicht in fremde Seiten eingebettet werden.
+- **Schutz vor fremden Webseiten:** Befehle nur per POST mit JSON und Prüfung der Herkunft (CSRF-Schutz).
 - **Sperre bei Fehlversuchen:** nach 5 falschen Versuchen wird die Adresse des Angreifers für 15 Minuten gesperrt, mit Eintrag im Protokoll (Art „Sicherheit“) und Push-Meldung (falls „Fehler“ als Push aktiv ist).
 - **Optional Benutzer und Passwort** zusätzlich zum Schlüssel (Zentrale › Funk, Protokoll, Meldungen).
 - **Optional „Nur im Heimnetz erlauben“**: sperrt alle Zugriffe von außen, auch über Connect.
