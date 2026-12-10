@@ -156,6 +156,16 @@
             { "caption": "Name", "name": "name", "width": "200px" },
             { "caption": "Position", "name": "position", "width": "100px" },
             { "caption": "Status", "name": "status", "width": "auto" }
+          ], "values": [] },
+        { "type": "List", "name": "LogList", "caption": "Protokoll (neueste 200 Einträge)", "rowCount": 15, "add": false, "delete": false,
+          "columns": [
+            { "caption": "Zeit", "name": "t", "width": "130px" },
+            { "caption": "Rollladen", "name": "name", "width": "150px" },
+            { "caption": "Aktion", "name": "action", "width": "170px" },
+            { "caption": "Grund", "name": "reason", "width": "auto" },
+            { "caption": "Auslöser", "name": "src", "width": "130px" },
+            { "caption": "Ergebnis", "name": "result", "width": "100px" },
+            { "caption": "Art", "name": "kind", "width": "100px" }
           ], "values": [] }
     ],
     "status": []

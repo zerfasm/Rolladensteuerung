@@ -1,4 +1,4 @@
-# Rollladensteuerung für IP-Symcon (Version 1.2.3)
+# Rollladensteuerung für IP-Symcon (Version 1.3)
 
 Autor: Zerfasm
 
@@ -9,6 +9,8 @@ Neu in 1.2.1: Eigenes Schalterprofil ROL.Switch statt des Systemprofils ~Switch.
 Neu in 1.2.2: Behebt die Meldung „InstanceInterface is not available“ beim Anlegen eines Rollladens. Die Zentrale spricht Rollläden erst an, wenn sie fertig erstellt sind.
 
 Neu in 1.2.3: UNREACH sperrt keine Fahrt mehr. Meldet die CCU den Aktor als nicht erreichbar, wird der Befehl trotzdem gesendet und nur eine Warnung ins Protokoll geschrieben. Ob der Rollladen wirklich angekommen ist, prüft weiterhin die Fahrtüberwachung. Wichtig: UNREACH wählen, nicht STICKY_UNREACH (bleibt bis zur Bestätigung in der CCU auf true).
+
+Neu in 1.3: Volle Protokollansicht in der Kachel der Zentrale (Link „Protokoll öffnen“) mit Filtern nach Art, Rollladen und Zeitraum. Zusätzlich Protokoll-Liste im Konfigurationsformular der Zentrale (unten).
 
 Neu in 1.1: Öffnen und Schließen pro Rollladen nach Zentrale, Wochenplan, Sonnenaufgang/-untergang mit Versatz oder Kombination; Sommer/Winter-Umschaltung; optionale eigene Wochenpläne pro Rollladen.
 
@@ -100,7 +102,15 @@ Unten im Formular gibt es Testknöpfe: Auf, Stopp, Ab, Lüften, Jetzt auswerten,
 
 ### 2.3 Visualisierung
 
-- In der **Kachel-Visualisierung** die Zentrale als Kachel hinzufügen: Hausübersicht mit animierten Fenstern, Bedienfeld des ausgewählten Rollladens, Zentraltasten, Schalter und Protokoll mit Filter.
+So bindest du die Kacheln ein (IP-Symcon 9):
+
+1. Im Objektbaum unter **Visualisierungen** die **Kachel-Visualisierung** öffnen (oder über „Objekt hinzufügen › Visualisierung › Kachel Visualisierung“ eine anlegen).
+2. Die Kachel-Visualisierung im Browser oder in der App öffnen, oben auf den **Stift** (Bearbeiten) tippen.
+3. **Kachel hinzufügen › Objekt** wählen und die Instanz **Rollladen-Zentrale** auswählen. Kachelgröße möglichst breit (z. B. 4 × 3), damit Hausübersicht und Bedienfeld nebeneinander passen.
+4. Optional jeden Rollladen genauso als eigene Kachel hinzufügen.
+5. Bearbeiten beenden.
+
+- Die **Zentrale-Kachel** zeigt die Hausübersicht mit animierten Fenstern, das Bedienfeld des ausgewählten Rollladens, Zentraltasten, Schalter und die letzten Ereignisse. Über **„Protokoll öffnen“** wechselt sie in die volle Protokollansicht.
 - Jeden Rollladen kann man zusätzlich einzeln als Kachel einbinden: großes Fenster, Position 0–100 %, Schieberegler, Auf/Stopp/Ab/Lüften, Schalter und letzte Ereignisse.
 - Alle Schalter sind zusätzlich normale Variablen und funktionieren auch im WebFront, in der App, in IPSView und in Ablaufplänen.
 
@@ -150,6 +160,13 @@ $log = json_decode(ROLZ_GetLog($id), true); // Protokoll, neueste zuerst
 ## 5. Protokoll
 
 Jede Fahrt und jedes wichtige Ereignis wird mit Zeit, Rollladen, Aktion, Grund, Auslöser und Ergebnis gespeichert (Standard: letzte 500 Einträge). Arten: Fahrten, Sicherheit, Fehler, Planwechsel. Optional zusätzlich als Textdatei `rollladen-JJJJ-MM.log` im Log-Ordner von Symcon.
+
+Hier findest du es:
+
+- **Kachel der Zentrale:** Link „Protokoll öffnen“, Tabelle mit Zeit, Rollladen, Aktion, Grund, Auslöser, Ergebnis und Filtern nach Art, Rollladen und Zeitraum.
+- **Konsole:** Instanz der Rollladen-Zentrale öffnen, ganz unten steht die Liste „Protokoll“ (neueste 200, Fehler rot markiert).
+- **Textdatei:** in der Zentrale unter „Funk, Protokoll, Meldungen“ einschalten; Ablage unter Windows in `C:\ProgramData\Symcon\logs\`.
+- **Skript:** `ROLZ_GetLog(<ID der Zentrale>)` liefert alles als JSON.
 
 ---
 

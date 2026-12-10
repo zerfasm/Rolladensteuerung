@@ -35,6 +35,22 @@
   .z-log div { display: grid; grid-template-columns: 96px 110px minmax(0, 1fr); gap: 8px; padding: 4px 0; border-bottom: 1px solid rgba(127,127,127,0.2); }
   .z-log .t { opacity: 0.7; }
   .z-log .e { color: var(--error-color, #d33); }
+  .z-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .z-link { font: inherit; font-size: 0.85em; color: var(--accent-color); background: none; border: 0; cursor: pointer; padding: 6px 0; }
+  .z-full { display: none; flex-direction: column; gap: 10px; }
+  .z-root.full .z-full { display: flex; }
+  .z-root.full .z-main, .z-root.full .z-short { display: none; }
+  .z-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; }
+  .z-sel { font: inherit; font-size: 0.85em; color: inherit; background: rgba(127,127,127,0.15); border: 1px solid rgba(127,127,127,0.4); border-radius: 8px; padding: 4px 8px; min-height: 32px; }
+  .z-sel option { color: #000; }
+  .z-tablewrap { overflow: auto; max-height: 520px; }
+  .z-table { width: 100%; border-collapse: collapse; font-size: 0.82em; }
+  .z-table th { text-align: left; font-size: 0.8em; text-transform: uppercase; opacity: 0.7; padding: 6px 8px; position: sticky; top: 0; background: var(--card-color, rgba(30,30,30,0.95)); }
+  .z-table td { padding: 6px 8px; border-top: 1px solid rgba(127,127,127,0.2); vertical-align: top; }
+  .z-table .nm { font-weight: 600; }
+  .z-res::before { content: ''; display: inline-block; width: 7px; height: 7px; border-radius: 4px; margin-right: 6px; background: #3c3; }
+  .z-res.err::before { background: var(--error-color, #d33); }
+  .z-res.warn::before { background: #e9a23b; }
 </style>
 <div class="z-root">
   <div class="z-chips" id="chips"></div>
@@ -51,10 +67,31 @@
     </div>
     <div class="z-right" id="detail"></div>
   </div>
-  <div>
-    <p class="z-h">Protokoll</p>
-    <div class="z-filter" id="filter"></div>
+  <div class="z-short">
+    <div class="z-head"><p class="z-h">Letzte Ereignisse</p><button class="z-link" id="openLog">Protokoll öffnen</button></div>
     <div class="z-log" id="log"></div>
+  </div>
+  <div class="z-full">
+    <div class="z-head"><p class="z-h">Protokoll</p><button class="z-link" id="closeLog">Zurück zur Hausübersicht</button></div>
+    <div class="z-bar">
+      <div class="z-filter" id="filter"></div>
+      <div class="z-filter">
+        <select class="z-sel" id="fShutter" aria-label="Rollladen"></select>
+        <select class="z-sel" id="fRange" aria-label="Zeitraum">
+          <option value="1">Heute</option>
+          <option value="7">7 Tage</option>
+          <option value="30">30 Tage</option>
+          <option value="0" selected>Alle</option>
+        </select>
+      </div>
+    </div>
+    <div class="z-tablewrap">
+      <table class="z-table">
+        <thead><tr><th>Zeit</th><th>Rollladen</th><th>Aktion</th><th>Grund</th><th>Auslöser</th><th>Ergebnis</th></tr></thead>
+        <tbody id="logTable"></tbody>
+      </table>
+    </div>
+    <span class="z-small" id="logCount"></span>
   </div>
 </div>
 <script>
@@ -157,15 +194,44 @@
     document.getElementById('globals').innerHTML = g;
   }
 
+  function resClass(r) { return r === 'Fehler' ? 'err' : ((r === 'Warnung' || r === 'gestoppt') ? 'warn' : ''); }
+
+  function filtered() {
+    var who = document.getElementById('fShutter').value;
+    var days = parseInt(document.getElementById('fRange').value, 10);
+    var from = 0;
+    if (days > 0) { var d = new Date(); d.setHours(0, 0, 0, 0); from = d.getTime() / 1000 - (days - 1) * 86400; }
+    return logList.filter(function (e) {
+      return (kind === 'Alle' || e.kind === kind) && (who === '' || e.name === who) && (!from || (e.ts || 0) >= from);
+    });
+  }
+
   function renderLog() {
+    // kurze Liste in der Hausübersicht
+    var h = '';
+    logList.slice(0, 8).forEach(function (e) {
+      h += '<div><span class="t">' + esc(e.t) + '</span><b>' + esc(e.name) + '</b><span class="' + (e.result === 'Fehler' ? 'e' : '') + '">' + esc(e.action) + ' · ' + esc(e.reason) + '</span></div>';
+    });
+    document.getElementById('log').innerHTML = h || '<span class="z-small">Keine Einträge.</span>';
+
+    // Filter
     var f = '';
     KINDS.forEach(function (k) { f += '<button class="z-pill' + (k === kind ? ' on' : '') + '" data-k="' + k + '">' + k + '</button>'; });
     document.getElementById('filter').innerHTML = f;
-    var h = '';
-    logList.filter(function (e) { return kind === 'Alle' || e.kind === kind; }).slice(0, 100).forEach(function (e) {
-      h += '<div><span class="t">' + esc(e.t) + '</span><b>' + esc(e.name) + '</b><span class="' + (e.result === 'Fehler' ? 'e' : '') + '">' + esc(e.action) + ' · ' + esc(e.reason) + ' · ' + esc(e.src) + '</span></div>';
+    var sh = document.getElementById('fShutter'), cur = sh.value, names = [];
+    logList.forEach(function (e) { if (names.indexOf(e.name) < 0) { names.push(e.name); } });
+    names.sort();
+    var o = '<option value="">Alle Rollläden</option>';
+    names.forEach(function (n) { o += '<option value="' + esc(n) + '"' + (n === cur ? ' selected' : '') + '>' + esc(n) + '</option>'; });
+    sh.innerHTML = o;
+
+    // Tabelle
+    var list = filtered(), t = '';
+    list.forEach(function (e) {
+      t += '<tr><td>' + esc(e.t) + '</td><td class="nm">' + esc(e.name) + '</td><td>' + esc(e.action) + '</td><td>' + esc(e.reason) + '</td><td>' + esc(e.src) + '</td><td><span class="z-res ' + resClass(e.result) + '">' + esc(e.result) + '</span></td></tr>';
     });
-    document.getElementById('log').innerHTML = h || '<span class="z-small">Keine Einträge.</span>';
+    document.getElementById('logTable').innerHTML = t || '<tr><td colspan="6" class="z-small">Keine Einträge für diesen Filter.</td></tr>';
+    document.getElementById('logCount').textContent = list.length + ' von ' + logList.length + ' Einträgen';
   }
 
   function handleMessage(data) {
@@ -190,7 +256,7 @@
         break;
       case 'log':
         logList.unshift(m.entry);
-        if (logList.length > 200) { logList.pop(); }
+        if (logList.length > 500) { logList.pop(); }
         renderLog();
         break;
     }
@@ -216,4 +282,8 @@
   document.getElementById('filter').addEventListener('click', function (ev) {
     var p = ev.target.closest('[data-k]'); if (p) { kind = p.getAttribute('data-k'); renderLog(); }
   });
+  document.getElementById('fShutter').addEventListener('change', renderLog);
+  document.getElementById('fRange').addEventListener('change', renderLog);
+  document.getElementById('openLog').addEventListener('click', function () { document.querySelector('.z-root').classList.add('full'); });
+  document.getElementById('closeLog').addEventListener('click', function () { document.querySelector('.z-root').classList.remove('full'); });
 </script>

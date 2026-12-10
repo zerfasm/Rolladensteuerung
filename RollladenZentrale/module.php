@@ -425,6 +425,16 @@ class RollladenZentrale extends IPSModule
             }
         }
         $this->PatchForm($form['actions'], 'ShutterList', 'values', $rows);
+        $logRows = [];
+        foreach (array_slice(json_decode($this->ReadAttributeString('Log'), true) ?: [], 0, 200) as $e) {
+            $row = $this->FormatLogEntry($e);
+            unset($row['ts']);
+            if ($row['result'] === 'Fehler') {
+                $row['rowColor'] = '#FFC0C0';
+            }
+            $logRows[] = $row;
+        }
+        $this->PatchForm($form['actions'], 'LogList', 'values', $logRows);
         $this->PatchForm($form['elements'], 'VacationInfo', 'caption', $vacText ? 'Geladene Ferien: ' . implode(', ', array_slice($vacText, 0, 6)) : 'Noch keine Ferien geladen.');
         $this->PatchForm($form['elements'], 'HolidayInfo', 'caption', 'Feiertage ' . date('Y') . ': ' . implode(', ', array_map(function ($d, $n) {
             return date('d.m.', strtotime($d)) . ' ' . $n;
@@ -971,7 +981,7 @@ class RollladenZentrale extends IPSModule
             }
         }
         $log = [];
-        foreach (array_slice(json_decode($this->ReadAttributeString('Log'), true) ?: [], 0, 100) as $e) {
+        foreach (array_slice(json_decode($this->ReadAttributeString('Log'), true) ?: [], 0, 500) as $e) {
             $log[] = $this->FormatLogEntry($e);
         }
         return [
@@ -1026,6 +1036,7 @@ class RollladenZentrale extends IPSModule
     {
         return [
             't'      => date('d.m. H:i:s', (int) $e['t']),
+            'ts'     => (int) $e['t'],
             'name'   => $e['name'],
             'action' => $e['action'],
             'reason' => $e['reason'],
