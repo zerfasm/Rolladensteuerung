@@ -55,7 +55,7 @@
                 {
                     "type": "SelectVariable",
                     "name": "UnreachVariable",
-                    "caption": "Erreichbarkeit (optional: UNREACH aus Kanal 0)"
+                    "caption": "Erreichbarkeit (optional: UNREACH aus Kanal 0, nicht STICKY_UNREACH; nur Warnung, sperrt keine Fahrt)"
                 },
                 {
                     "type": "NumberSpinner",

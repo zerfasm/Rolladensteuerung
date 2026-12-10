@@ -190,7 +190,8 @@ class Rollladen extends IPSModule
             $this->Evaluate();
         }
         if ($SenderID === $this->ReadPropertyInteger('UnreachVariable') && $this->ReadFlag($SenderID) === true) {
-            $this->ReportError('Aktor nicht erreichbar', 'UNREACH');
+            $this->SendDebug('Erreichbarkeit', 'UNREACH = true', 0);
+            $this->Log('Warnung', 'CCU meldet Aktor nicht erreichbar (UNREACH)', 'CCU', 'Warnung', 'Fehler');
         }
     }
 
@@ -799,9 +800,12 @@ class Rollladen extends IPSModule
             $this->SetStatusText('Keine Positionsvariable');
             return;
         }
-        if ($this->ReadFlag($this->ReadPropertyInteger('UnreachVariable')) === true) {
-            $this->ReportError('Aktor nicht erreichbar, Fahrt auf ' . $target . ' % nicht möglich', $reason);
-            return;
+        // UNREACH sperrt nicht mehr: die CCU meldet es oft verzögert oder zu Unrecht.
+        // Es wird trotzdem gefahren; scheitert die Fahrt wirklich, meldet das die Fahrtüberwachung.
+        $unreach = $this->ReadFlag($this->ReadPropertyInteger('UnreachVariable')) === true;
+        if ($unreach) {
+            $this->SendDebug('Fahrt', 'UNREACH steht auf true, Befehl wird trotzdem gesendet', 0);
+            $this->Log('Warnung', 'CCU meldet Aktor nicht erreichbar (UNREACH), Befehl trotzdem gesendet', $source, 'Warnung', 'Fehler');
         }
         $from = $this->CurrentPosition() ?? $target;
         $duration = (int) ceil($this->ReadPropertyInteger('TravelTime') * abs($target - $from) / 100);

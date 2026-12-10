@@ -1,4 +1,4 @@
-# Rollladensteuerung für IP-Symcon (Version 1.2.2)
+# Rollladensteuerung für IP-Symcon (Version 1.2.3)
 
 Autor: Zerfasm
 
@@ -7,6 +7,8 @@ Neu in 1.2: HomeMatic/HmIP-Aktoren werden direkt per HM_WriteValueFloat angesteu
 Neu in 1.2.1: Eigenes Schalterprofil ROL.Switch statt des Systemprofils ~Switch. Fehlt ~Switch im System, wurden bisher nur Position und Steuerung angelegt und die Instanz blieb unvollständig.
 
 Neu in 1.2.2: Behebt die Meldung „InstanceInterface is not available“ beim Anlegen eines Rollladens. Die Zentrale spricht Rollläden erst an, wenn sie fertig erstellt sind.
+
+Neu in 1.2.3: UNREACH sperrt keine Fahrt mehr. Meldet die CCU den Aktor als nicht erreichbar, wird der Befehl trotzdem gesendet und nur eine Warnung ins Protokoll geschrieben. Ob der Rollladen wirklich angekommen ist, prüft weiterhin die Fahrtüberwachung. Wichtig: UNREACH wählen, nicht STICKY_UNREACH (bleibt bis zur Bestätigung in der CCU auf true).
 
 Neu in 1.1: Öffnen und Schließen pro Rollladen nach Zentrale, Wochenplan, Sonnenaufgang/-untergang mit Versatz oder Kombination; Sommer/Winter-Umschaltung; optionale eigene Wochenpläne pro Rollladen.
 
