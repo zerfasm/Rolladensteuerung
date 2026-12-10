@@ -108,12 +108,12 @@ class Rollladen extends IPSModule
 
         $this->RegisterVariableInteger('Position', 'Position', 'ROL.Position', 10);
         $this->RegisterVariableInteger('Steuerung', 'Steuerung', 'ROL.Control', 20);
-        $this->RegisterVariableBoolean('Automatik', 'Automatik aktiv', '~Switch', 30);
-        $this->RegisterVariableBoolean('AbwesenheitSchliessen', 'Bei Abwesenheit schließen', '~Switch', 40);
-        $this->RegisterVariableBoolean('AlarmScharfSchliessen', 'Bei Alarm scharf schließen', '~Switch', 50);
-        $this->RegisterVariableBoolean('Beschattung', 'Beschattung', '~Switch', 60);
-        $this->RegisterVariableBoolean('HomeofficePlan', 'Homeoffice-Plan nutzen', '~Switch', 70);
-        $this->RegisterVariableBoolean('Handbetrieb', 'Handbetrieb (Sperrzeit)', '~Switch', 80);
+        $this->RegisterVariableBoolean('Automatik', 'Automatik aktiv', 'ROL.Switch', 30);
+        $this->RegisterVariableBoolean('AbwesenheitSchliessen', 'Bei Abwesenheit schließen', 'ROL.Switch', 40);
+        $this->RegisterVariableBoolean('AlarmScharfSchliessen', 'Bei Alarm scharf schließen', 'ROL.Switch', 50);
+        $this->RegisterVariableBoolean('Beschattung', 'Beschattung', 'ROL.Switch', 60);
+        $this->RegisterVariableBoolean('HomeofficePlan', 'Homeoffice-Plan nutzen', 'ROL.Switch', 70);
+        $this->RegisterVariableBoolean('Handbetrieb', 'Handbetrieb (Sperrzeit)', 'ROL.Switch', 80);
         $this->RegisterVariableInteger('Fahrstatus', 'Fahrstatus', 'ROL.Motion', 90);
         $this->RegisterVariableString('Status', 'Status', '', 100);
         $this->RegisterVariableString('Zeiten', 'Fahrzeiten heute', '', 110);
@@ -1009,7 +1009,7 @@ class Rollladen extends IPSModule
     private function ControllerOk(): bool
     {
         $id = $this->ReadPropertyInteger('ControllerID');
-        return $id > 1 && @IPS_InstanceExists($id) && IPS_GetInstance($id)['ModuleInfo']['ModuleID'] === self::$GUID_ZENTRALE;
+        return $id > 1 && @IPS_InstanceExists($id) && IPS_GetInstance($id)['ModuleInfo']['ModuleID'] === self::$GUID_ZENTRALE && $this->InstanceReady($id);
     }
 
     private function ControllerState(): ?array

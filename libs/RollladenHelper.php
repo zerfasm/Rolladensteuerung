@@ -79,6 +79,16 @@ trait RollladenHelper
         IPS_SetVariableProfileIcon($name, $icon);
     }
 
+    /** true, wenn die Instanz fertig angelegt ist (aktiv oder mit Fehlerstatus), nicht während des Erstellens. */
+    protected function InstanceReady(int $id): bool
+    {
+        if (!@IPS_InstanceExists($id)) {
+            return false;
+        }
+        $status = IPS_GetInstance($id)['InstanceStatus'] ?? 102;
+        return $status >= 102;
+    }
+
     protected function RegisterAllProfiles(): void
     {
         $this->EnsureIntProfile('ROL.Position', 0, 100, 5, ' %', 'Jalousie');
@@ -99,6 +109,7 @@ trait RollladenHelper
             [1, 'fährt auf', 'HollowArrowUp'],
             [2, 'fährt ab', 'HollowArrowDown']
         ]);
+        $this->EnsureBoolProfile('ROL.Switch', 'Aus', 'An', 'Power', 0x40C040);
         $this->EnsureBoolProfile('ROL.DayNight', 'Nacht', 'Tag', 'Sun', 0xF5C542);
         $this->EnsureBoolProfile('ROL.Warning', 'aus', 'aktiv', 'Warning', 0xFF4040);
         $this->EnsureFloatProfile('ROL.Degree', '°', 1, 'Sun');

@@ -120,17 +120,17 @@ class RollladenZentrale extends IPSModule
 
         $this->RegisterAllProfiles();
 
-        $this->RegisterVariableBoolean('Automatik', 'Automatik', '~Switch', 10);
+        $this->RegisterVariableBoolean('Automatik', 'Automatik', 'ROL.Switch', 10);
         $this->RegisterVariableInteger('Zentral', 'Alle Rollläden', 'ROL.Central', 20);
-        $this->RegisterVariableBoolean('Beschattung', 'Beschattung aktiv', '~Switch', 30);
-        $this->RegisterVariableBoolean('AlarmAlleHoch', 'Bei Alarm alle hoch', '~Switch', 40);
-        $this->RegisterVariableBoolean('AbwesenheitSchliessen', 'Abwesenheit/Scharf schließen', '~Switch', 50);
-        $this->RegisterVariableBoolean('Sturmschutz', 'Sturmschutz aktiv', '~Switch', 60);
-        $this->RegisterVariableBoolean('Sommerlueften', 'Sommerlüften', '~Switch', 70);
-        $this->RegisterVariableBoolean('Urlaubsmodus', 'Urlaubsmodus (Zufall)', '~Switch', 80);
-        $this->RegisterVariableBoolean('HomeofficeHeute', 'Homeoffice heute', '~Switch', 90);
-        $this->RegisterVariableBoolean('FeiertagManuell', 'Heute Feiertag (manuell)', '~Switch', 100);
-        $this->RegisterVariableBoolean('FerienManuell', 'Ferien (manuell)', '~Switch', 110);
+        $this->RegisterVariableBoolean('Beschattung', 'Beschattung aktiv', 'ROL.Switch', 30);
+        $this->RegisterVariableBoolean('AlarmAlleHoch', 'Bei Alarm alle hoch', 'ROL.Switch', 40);
+        $this->RegisterVariableBoolean('AbwesenheitSchliessen', 'Abwesenheit/Scharf schließen', 'ROL.Switch', 50);
+        $this->RegisterVariableBoolean('Sturmschutz', 'Sturmschutz aktiv', 'ROL.Switch', 60);
+        $this->RegisterVariableBoolean('Sommerlueften', 'Sommerlüften', 'ROL.Switch', 70);
+        $this->RegisterVariableBoolean('Urlaubsmodus', 'Urlaubsmodus (Zufall)', 'ROL.Switch', 80);
+        $this->RegisterVariableBoolean('HomeofficeHeute', 'Homeoffice heute', 'ROL.Switch', 90);
+        $this->RegisterVariableBoolean('FeiertagManuell', 'Heute Feiertag (manuell)', 'ROL.Switch', 100);
+        $this->RegisterVariableBoolean('FerienManuell', 'Ferien (manuell)', 'ROL.Switch', 110);
         $this->RegisterVariableBoolean('Tag', 'Tag/Nacht', 'ROL.DayNight', 200);
         $this->RegisterVariableString('AktiverPlan', 'Aktiver Wochenplan', '', 210);
         $this->RegisterVariableString('Kalender', 'Kalender heute', '', 220);
@@ -699,7 +699,11 @@ class RollladenZentrale extends IPSModule
     {
         $result = [];
         foreach (IPS_GetInstanceListByModuleID(self::$GUID_ROLLLADEN) as $id) {
-            if (IPS_GetProperty($id, 'ControllerID') === $this->InstanceID) {
+            // Instanzen, die gerade erst angelegt werden, noch nicht ansprechen
+            if (!$this->InstanceReady($id)) {
+                continue;
+            }
+            if (@IPS_GetProperty($id, 'ControllerID') === $this->InstanceID) {
                 $result[] = $id;
             }
         }

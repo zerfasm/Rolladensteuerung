@@ -1,8 +1,12 @@
-# Rollladensteuerung für IP-Symcon (Version 1.2)
+# Rollladensteuerung für IP-Symcon (Version 1.2.2)
 
 Autor: Zerfasm
 
 Neu in 1.2: HomeMatic/HmIP-Aktoren werden direkt per HM_WriteValueFloat angesteuert; Fehlertexte des Aktors erscheinen im Status, im Protokoll und im Debug-Fenster der Instanz.
+
+Neu in 1.2.1: Eigenes Schalterprofil ROL.Switch statt des Systemprofils ~Switch. Fehlt ~Switch im System, wurden bisher nur Position und Steuerung angelegt und die Instanz blieb unvollständig.
+
+Neu in 1.2.2: Behebt die Meldung „InstanceInterface is not available“ beim Anlegen eines Rollladens. Die Zentrale spricht Rollläden erst an, wenn sie fertig erstellt sind.
 
 Neu in 1.1: Öffnen und Schließen pro Rollladen nach Zentrale, Wochenplan, Sonnenaufgang/-untergang mit Versatz oder Kombination; Sommer/Winter-Umschaltung; optionale eigene Wochenpläne pro Rollladen.
 
