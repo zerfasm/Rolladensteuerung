@@ -565,7 +565,7 @@ class RollladenZentrale extends IPSModule
             $this->HookDeny(403, 'Nur im Heimnetz erlaubt');
             return;
         }
-        if ($this->HookLocked($ip)) {
+        if (!$this->IsLocalAddress($ip) && $this->HookLocked($ip)) {
             $this->HookDeny(429, 'Zu viele Fehlversuche, bitte später erneut versuchen');
             return;
         }
@@ -636,9 +636,9 @@ class RollladenZentrale extends IPSModule
             . '<script>(function(){'
             . 'var K=' . json_encode($key) . ';'
             . 'try{history.replaceState(null,"",location.pathname);}catch(e){}'
-            . 'function post(b){b.key=K;return fetch(location.pathname,{method:"POST",cache:"no-store",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify(b)}).then(function(r){if(!r.ok){throw new Error(r.status);}return r.json();}).then(handleMessage).catch(function(){});}'
+            . 'var T=null;function post(b){b.key=K;return fetch(location.pathname,{method:"POST",cache:"no-store",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify(b)}).then(function(r){if(r.status===403||r.status===429||r.status===404){if(T){clearInterval(T);T=null;}document.body.insertAdjacentHTML("afterbegin","<p style=\\"padding:8px 12px;border-radius:8px;background:#5a2a2a\\">Verbindung abgelaufen – bitte Seite neu laden.</p>");throw new Error(r.status);}if(!r.ok){throw new Error(r.status);}return r.json();}).then(handleMessage).catch(function(){});}'
             . 'window.requestAction=function(ident,value){post({do:"action",ident:ident,value:value});};'
-            . 'handleMessage(' . json_encode($this->FullVisuData()) . ');setInterval(function(){post({do:"data"});},4000);'
+            . 'handleMessage(' . json_encode($this->FullVisuData()) . ');T=setInterval(function(){post({do:"data"});},4000);'
             . '})();</script></body></html>';
     }
 
@@ -653,6 +653,12 @@ class RollladenZentrale extends IPSModule
     {
         if ($ip === '') {
             return false;
+        }
+        if (stripos($ip, '::ffff:') === 0) {
+            $ip = substr($ip, 7);
+        }
+        if ($ip === '::1' || strpos($ip, '127.') === 0 || stripos($ip, 'fe80:') === 0 || preg_match('/^f[cd][0-9a-f]{2}:/i', $ip)) {
+            return true;
         }
         return filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) === false;
     }
@@ -676,8 +682,21 @@ class RollladenZentrale extends IPSModule
         return isset($f[$ip]) && ($f[$ip]['until'] ?? 0) > time();
     }
 
+    /** Hebt alle Web-Sperren nach Fehlversuchen auf. */
+    public function ClearWebLocks()
+    {
+        $this->WriteAttributeString('HookFails', '{}');
+        $this->AddLog('Zentrale', 'Web-Sperren aufgehoben', 'Bedienung', 'Konsole', 'erreicht', 'Sicherheit');
+    }
+
     private function HookFailed(string $ip, string $why)
     {
+        // Geräte im Heimnetz (und Symcon selbst) werden nie gesperrt, sonst sperrt man sich nach
+        // einem Schlüsselwechsel mit noch offenen alten Seiten selbst aus.
+        if ($this->IsLocalAddress($ip)) {
+            usleep(200000);
+            return;
+        }
         $f = $this->HookFails();
         $e = $f[$ip] ?? ['count' => 0, 'last' => 0, 'until' => 0];
         $e['count']++;

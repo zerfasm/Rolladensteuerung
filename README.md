@@ -1,4 +1,4 @@
-# Rollladensteuerung für IP-Symcon (Version 1.5.2)
+# Rollladensteuerung für IP-Symcon (Version 1.5.3)
 
 Autor: Zerfasm
 
@@ -21,6 +21,8 @@ Neu in 1.5: Web-Übersicht abgesichert für den Zugriff von unterwegs (siehe Abs
 Neu in 1.5.1: Die Web-Übersicht füllt die volle Höhe aus (kein weißer Rand unten), die Ereignisliste nutzt den freien Platz.
 
 Neu in 1.5.2: Behebt „Verbindung abgelehnt“ in der Kachel-Visualisierung (Einbettungssperre aus 1.5 entfernt).
+
+Neu in 1.5.3: Geräte im Heimnetz werden nie mehr wegen Fehlversuchen gesperrt; Knopf „Web-Sperren aufheben“ in der Zentrale; die Seite hört bei abgelaufenem Schlüssel auf, nachzufragen, und zeigt „bitte Seite neu laden“.
 
 Neu in 1.1: Öffnen und Schließen pro Rollladen nach Zentrale, Wochenplan, Sonnenaufgang/-untergang mit Versatz oder Kombination; Sommer/Winter-Umschaltung; optionale eigene Wochenpläne pro Rollladen.
 
@@ -187,7 +189,7 @@ Hier findest du es:
 - **Von unterwegs nur über Symcon Connect** (HTTPS, verschlüsselt). Die Variable „Rollladen-Übersicht“ funktioniert dort automatisch. **Port 3777 nicht im Router freigeben.**
 - **Langer Zufallsschlüssel** (256 Bit). Er steckt nur in der Variable; die Seite entfernt ihn nach dem Laden aus der Adresse. Daten und Befehle laufen danach per POST, der Schlüssel steht also nicht in Server- oder Proxy-Protokollen.
 - **Schutz vor fremden Webseiten:** Befehle nur per POST mit JSON und Prüfung der Herkunft (CSRF-Schutz).
-- **Sperre bei Fehlversuchen:** nach 5 falschen Versuchen wird die Adresse des Angreifers für 15 Minuten gesperrt, mit Eintrag im Protokoll (Art „Sicherheit“) und Push-Meldung (falls „Fehler“ als Push aktiv ist).
+- **Sperre bei Fehlversuchen:** nach 5 falschen Versuchen wird eine Adresse von außerhalb des Heimnetzes für 15 Minuten gesperrt (Heimnetz-Geräte nie; Aufheben per Knopf „Web-Sperren aufheben“), mit Eintrag im Protokoll (Art „Sicherheit“) und Push-Meldung (falls „Fehler“ als Push aktiv ist).
 - **Optional Benutzer und Passwort** zusätzlich zum Schlüssel (Zentrale › Funk, Protokoll, Meldungen).
 - **Optional „Nur im Heimnetz erlauben“**: sperrt alle Zugriffe von außen, auch über Connect.
 - **Neuen Schlüssel erzeugen**, wenn die Adresse einmal in falsche Hände geraten sein könnte. Die Variable wird automatisch umgestellt.

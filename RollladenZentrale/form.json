@@ -139,6 +139,7 @@
                         { "type": "PasswordTextBox", "name": "WebPassword", "caption": "Passwort (optional)" }
                     ] },
                     { "type": "Label", "name": "WebVisuInfo", "caption": "" },
+                    { "type": "Button", "caption": "Web-Sperren aufheben", "onClick": "ROLZ_ClearWebLocks($id);" },
                     { "type": "Button", "caption": "Neuen Schlüssel erzeugen", "onClick": "ROLZ_NewVisuKey($id);", "confirm": "Die bisherige Adresse funktioniert danach nicht mehr. Fortfahren?" }
                 ] },
                 { "type": "SelectInstance", "name": "NotifyInstance", "caption": "Visualisierung für Push-Meldungen" },
