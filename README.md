@@ -1,4 +1,8 @@
-# Rollladensteuerung für IP-Symcon (Version 1.1)
+# Rollladensteuerung für IP-Symcon (Version 1.2)
+
+Autor: Zerfasm
+
+Neu in 1.2: HomeMatic/HmIP-Aktoren werden direkt per HM_WriteValueFloat angesteuert; Fehlertexte des Aktors erscheinen im Status, im Protokoll und im Debug-Fenster der Instanz.
 
 Neu in 1.1: Öffnen und Schließen pro Rollladen nach Zentrale, Wochenplan, Sonnenaufgang/-untergang mit Versatz oder Kombination; Sommer/Winter-Umschaltung; optionale eigene Wochenpläne pro Rollladen.
 

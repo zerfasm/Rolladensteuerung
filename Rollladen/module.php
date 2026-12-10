@@ -352,6 +352,7 @@ class Rollladen extends IPSModule
 
         $this->CheckManualExpiry();
         [$target, $reason, $safety] = $this->Decide($state, $dayInfo);
+        $this->SendDebug('Auswertung', 'Ziel ' . ($target === null ? '-' : $target . ' %') . ', Grund: ' . $reason . ', letztes Ziel ' . $this->ReadAttributeInteger('LastTarget') . ', Ist ' . json_encode($this->CurrentPosition()), 0);
 
         $pos = $this->CurrentPosition();
         if ($target === null) {
@@ -808,10 +809,10 @@ class Rollladen extends IPSModule
         $this->WriteAttributeInteger('CommandTime', time());
         $this->WriteAttributeInteger('CommandTarget', $target);
         $this->WriteAttributeInteger('CommandDuration', $duration);
-        $ok = @RequestAction($levelID, $this->ToRaw($target));
-        if ($ok === false) {
+        $err = $this->WriteLevel($levelID, $this->ToRaw($target));
+        if ($err !== '') {
             $this->WriteAttributeInteger('CommandTarget', -1);
-            $this->ReportError('Befehl an Aktor fehlgeschlagen', $reason);
+            $this->ReportError('Befehl an Aktor fehlgeschlagen: ' . $err, $reason);
             return;
         }
         if (!$this->VarOk($this->ReadPropertyInteger('ActivityVariable'))) {
@@ -835,13 +836,18 @@ class Rollladen extends IPSModule
             @RequestAction($stopID, true);
         } elseif ($this->VarOk($levelID)) {
             $parent = IPS_GetParent($levelID);
-            $isHM = @IPS_InstanceExists($parent) && IPS_GetInstance($parent)['ModuleInfo']['ModuleID'] === self::$GUID_HOMEMATIC_DEVICE;
-            if ($isHM && function_exists('HM_WriteValueBoolean')) {
-                @HM_WriteValueBoolean($parent, 'STOP', true);
+            if ($this->IsHomeMatic($parent) && function_exists('HM_WriteValueBoolean')) {
+                $this->SendDebug('Stopp', 'HM_WriteValueBoolean(' . $parent . ', STOP, true)', 0);
+                $err = $this->Capture(function () use ($parent) {
+                    return HM_WriteValueBoolean($parent, 'STOP', true);
+                });
+                if ($err !== '') {
+                    $this->ReportError('Stopp fehlgeschlagen: ' . $err, 'Bedienung');
+                }
             } else {
                 $pos = $this->CurrentPosition();
                 if ($pos !== null) {
-                    @RequestAction($levelID, $this->ToRaw($pos));
+                    $this->WriteLevel($levelID, $this->ToRaw($pos));
                 }
             }
         }
@@ -889,6 +895,58 @@ class Rollladen extends IPSModule
         }
         $this->PushVisu(['type' => 'pos', 'pos' => $pos]);
         $this->NotifyChange();
+    }
+
+    /** Ist die Instanz ein HomeMatic-/HmIP-Gerät des Symcon-HomeMatic-Moduls? */
+    private function IsHomeMatic(int $instanceID): bool
+    {
+        if ($instanceID <= 0 || !@IPS_InstanceExists($instanceID)) {
+            return false;
+        }
+        $info = IPS_GetInstance($instanceID)['ModuleInfo'];
+        return $info['ModuleID'] === self::$GUID_HOMEMATIC_DEVICE || stripos((string) ($info['ModuleName'] ?? ''), 'HomeMatic') !== false;
+    }
+
+    /** Führt einen Befehl aus und liefert Warnung/Fehlertext ('' = ok). */
+    private function Capture(callable $fn): string
+    {
+        $warn = '';
+        set_error_handler(function ($no, $str) use (&$warn) {
+            $warn = $str;
+            return true;
+        });
+        try {
+            $ok = $fn();
+        } catch (Throwable $e) {
+            $warn = $e->getMessage();
+            $ok = false;
+        } finally {
+            restore_error_handler();
+        }
+        if ($warn !== '') {
+            return $warn;
+        }
+        return $ok === false ? 'Gerät hat den Befehl abgelehnt' : '';
+    }
+
+    /** Schreibt die Position: bei HomeMatic direkt per HM_WriteValueFloat, sonst per RequestAction. */
+    private function WriteLevel(int $levelID, $raw): string
+    {
+        $parent = IPS_GetParent($levelID);
+        if ($this->IsHomeMatic($parent) && function_exists('HM_WriteValueFloat')) {
+            $ident = IPS_GetObject($levelID)['ObjectIdent'] ?? '';
+            if ($ident === '') {
+                $ident = 'LEVEL';
+            }
+            $this->SendDebug('Fahrt', 'HM_WriteValueFloat(' . $parent . ', ' . $ident . ', ' . $raw . ')', 0);
+            return $this->Capture(function () use ($parent, $ident, $raw) {
+                return HM_WriteValueFloat($parent, $ident, (float) $raw);
+            });
+        }
+        $this->SendDebug('Fahrt', 'RequestAction(' . $levelID . ', ' . $raw . ')', 0);
+        return $this->Capture(function () use ($levelID, $raw) {
+            return RequestAction($levelID, $raw);
+        });
     }
 
     private function FeedbackVariable(): int
