@@ -1,0 +1,149 @@
+<style>
+  .r-root { display: flex; flex-direction: column; gap: 10px; height: 100%; box-sizing: border-box; font-family: inherit; }
+  .r-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .r-name { font-weight: 600; font-size: 1.15em; }
+  .r-badges { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+  .r-badge { font-size: 0.75em; padding: 2px 8px; border-radius: 999px; background: rgba(127,127,127,0.2); }
+  .r-badge.on { background: var(--accent-color); color: var(--on-accent-color); }
+  .r-badge.err { background: var(--error-color, #d33); color: var(--on-error-color, #fff); }
+  .r-win { position: relative; flex: 1 1 140px; min-height: 110px; border: 5px solid rgba(127,127,127,0.55); border-top-width: 14px; border-radius: 6px; overflow: hidden; background: linear-gradient(180deg, #8fc3f2, #d6ebff); }
+  .r-win.open-door { border-color: var(--accent-color); }
+  .r-cross { position: absolute; left: 50%; top: 0; bottom: 0; width: 3px; background: rgba(255,255,255,0.6); }
+  .r-cover { position: absolute; left: 0; right: 0; top: 0; height: 0%; background: repeating-linear-gradient(180deg, #8d9ab0 0 7px, #6a778c 7px 9px); }
+  .r-pos { display: flex; justify-content: space-between; align-items: baseline; }
+  .r-pos b { font-size: 1.9em; }
+  .r-muted { opacity: 0.7; font-size: 0.85em; }
+  .r-slider { width: 100%; accent-color: var(--accent-color); }
+  .r-btns { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+  .r-btn { font: inherit; font-weight: 600; min-height: 40px; border-radius: 10px; border: 1px solid rgba(127,127,127,0.4); background: rgba(127,127,127,0.15); color: inherit; cursor: pointer; }
+  .r-btn:active { background: var(--accent-color); color: var(--on-accent-color); }
+  .r-tog { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 32px; font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; text-align: left; width: 100%; }
+  .r-track { flex: none; width: 38px; height: 22px; border-radius: 11px; background: rgba(127,127,127,0.45); position: relative; transition: background 0.2s; }
+  .r-track::after { content: ''; position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 9px; background: #fff; transition: left 0.2s; }
+  .r-tog[aria-pressed="true"] .r-track { background: var(--accent-color); }
+  .r-tog[aria-pressed="true"] .r-track::after { left: 18px; }
+  .r-log { border-top: 1px solid rgba(127,127,127,0.3); padding-top: 6px; display: flex; flex-direction: column; gap: 3px; font-size: 0.8em; }
+  .r-log div { display: flex; gap: 8px; }
+  .r-log span:first-child { opacity: 0.7; flex: none; width: 78px; }
+</style>
+<div class="r-root">
+  <div class="r-head">
+    <span class="r-name" id="name">Rollladen</span>
+    <span class="r-badges" id="badges"></span>
+  </div>
+  <div class="r-win" id="win"><div class="r-cover" id="cover"></div><div class="r-cross"></div></div>
+  <div class="r-pos"><b id="pos">0 %</b><span class="r-muted" id="motion"></span></div>
+  <input class="r-slider" id="slider" type="range" min="0" max="100" step="5" aria-label="Position in Prozent (100 = offen)">
+  <div class="r-btns">
+    <button class="r-btn" data-cmd="up">Auf</button>
+    <button class="r-btn" data-cmd="stop">Stopp</button>
+    <button class="r-btn" data-cmd="down">Ab</button>
+    <button class="r-btn" data-cmd="vent">Lüften</button>
+  </div>
+  <div id="toggles"></div>
+  <div class="r-muted">Status: <span id="status"></span></div>
+  <div class="r-log" id="log"></div>
+</div>
+<script>
+  var shown = 0, anim = null, sliding = false, current = null;
+
+  function send(cmd, value) {
+    requestAction('Visu', JSON.stringify({ cmd: cmd, value: value || 0 }));
+  }
+
+  function draw(p) {
+    shown = p;
+    document.getElementById('cover').style.height = (100 - p) + '%';
+    document.getElementById('pos').textContent = Math.round(p) + ' %';
+    if (!sliding) { document.getElementById('slider').value = Math.round(p); }
+  }
+
+  function animateTo(target, seconds) {
+    if (anim) { cancelAnimationFrame(anim.id); anim = null; }
+    var from = shown, start = performance.now(), ms = Math.max(1, seconds * 1000);
+    anim = { target: target };
+    function step(now) {
+      var k = Math.min(1, (now - start) / ms);
+      draw(from + (target - from) * k);
+      if (k < 1 && anim) { anim.id = requestAnimationFrame(step); } else { anim = null; }
+    }
+    anim.id = requestAnimationFrame(step);
+  }
+
+  function esc(t) {
+    var d = document.createElement('div'); d.textContent = t == null ? '' : String(t); return d.innerHTML;
+  }
+
+  function renderState(d) {
+    current = d;
+    document.getElementById('name').textContent = d.name;
+    document.getElementById('status').textContent = d.status;
+    var motion = d.moving === 1 ? 'fährt auf' : (d.moving === 2 ? 'fährt ab' : '');
+    document.getElementById('motion').textContent = motion;
+    var b = '<span class="r-badge ' + (d.auto ? 'on' : '') + '">' + (d.auto ? 'Automatik' : 'Automatik aus') + '</span>';
+    if (d.manual) { b += '<span class="r-badge">Handbetrieb</span>'; }
+    if (d.window === 1) { b += '<span class="r-badge">gekippt</span>'; }
+    if (d.window === 2) { b += '<span class="r-badge">offen</span>'; }
+    if (d.error) { b += '<span class="r-badge err">Fehler</span>'; }
+    document.getElementById('badges').innerHTML = b;
+    document.getElementById('win').classList.toggle('open-door', d.window === 2);
+    var t = '';
+    (d.toggles || []).forEach(function (x) {
+      t += '<button class="r-tog" data-key="' + esc(x.key) + '" aria-pressed="' + (x.on ? 'true' : 'false') + '"><span>' + esc(x.label) + '</span><span class="r-track"></span></button>';
+    });
+    if (d.manual) {
+      t += '<button class="r-tog" data-key="__clear" aria-pressed="true"><span>Handbetrieb aufheben</span><span class="r-track"></span></button>';
+    }
+    document.getElementById('toggles').innerHTML = t;
+    if (d.target >= 0 && d.remaining > 0 && !anim) {
+      animateTo(d.target, d.remaining);
+    } else if (!anim && Math.abs(d.pos - shown) >= 1) {
+      animateTo(d.pos, 0.4);
+    }
+  }
+
+  function renderLog(list) {
+    var h = '';
+    (list || []).forEach(function (e) {
+      h += '<div><span>' + esc(e.t) + '</span><span>' + esc(e.action) + ' · ' + esc(e.reason) + '</span></div>';
+    });
+    document.getElementById('log').innerHTML = h;
+  }
+
+  function handleMessage(data) {
+    var d = typeof data === 'string' ? JSON.parse(data) : data;
+    switch (d.type) {
+      case 'full':
+        draw(d.pos);
+        renderState(d);
+        renderLog(d.log);
+        break;
+      case 'state':
+        renderState(d);
+        break;
+      case 'move':
+        draw(d.from);
+        animateTo(d.to, d.duration);
+        break;
+      case 'pos':
+        if (!anim || Math.abs(anim.target - d.pos) > 2) { animateTo(d.pos, 0.4); }
+        break;
+      case 'stop':
+        if (anim) { cancelAnimationFrame(anim.id); anim = null; }
+        break;
+    }
+  }
+
+  document.querySelectorAll('.r-btn').forEach(function (btn) {
+    btn.addEventListener('click', function () { send(btn.getAttribute('data-cmd')); });
+  });
+  document.getElementById('toggles').addEventListener('click', function (ev) {
+    var btn = ev.target.closest('.r-tog');
+    if (!btn) { return; }
+    var key = btn.getAttribute('data-key');
+    send(key === '__clear' ? 'clearManual' : 'toggle:' + key);
+  });
+  var slider = document.getElementById('slider');
+  slider.addEventListener('input', function () { sliding = true; document.getElementById('pos').textContent = slider.value + ' %'; });
+  slider.addEventListener('change', function () { sliding = false; send('pos', parseInt(slider.value, 10)); });
+</script>

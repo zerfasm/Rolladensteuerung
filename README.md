@@ -1,0 +1,151 @@
+# Rollladensteuerung für IP-Symcon (Version 1.1)
+
+Neu in 1.1: Öffnen und Schließen pro Rollladen nach Zentrale, Wochenplan, Sonnenaufgang/-untergang mit Versatz oder Kombination; Sommer/Winter-Umschaltung; optionale eigene Wochenpläne pro Rollladen.
+
+Eigene Bibliothek für HomeMatic- und HomeMatic-IP-Rollläden (keine Lamellen).
+Positionen: **100 % = offen, 0 % = geschlossen** (wie in der HomeMatic-App).
+
+Die Bibliothek enthält zwei Module:
+
+| Modul | Anzahl | Aufgabe |
+| --- | --- | --- |
+| Rollladen-Zentrale (`ROLZ_`) | 1 pro Haus | Wochenpläne, Feiertage/Ferien, Homeoffice, Tag/Nacht, Sonnenstand, Sturm, Alarm, Anwesenheit, Protokoll, Push, Hausübersicht als Kachel |
+| Rollladen (`ROL_`) | 1 pro Rollladen | Prioritätenlogik, Ansteuerung des Aktors, Handbetrieb mit Sperrzeit, Fehlerüberwachung, Bedienfeld als Kachel |
+
+Voraussetzung: IP-Symcon ab 7.1 (Kachel-Visualisierung mit HTML-SDK), getestet für Version 9.
+
+---
+
+## 1. Installation
+
+### Weg A: Ordner kopieren (ohne Git)
+
+1. ZIP entpacken. Es entsteht der Ordner `Rollladensteuerung` mit `library.json`.
+2. Den Ordner in das Modulverzeichnis von Symcon kopieren:
+   - Windows: `C:\ProgramData\Symcon\modules\`
+   - Linux/Raspberry Pi: `/var/lib/symcon/modules/`
+   - SymBox: Netzwerkfreigabe `\\<SymBox-IP>\symcon\modules\` (bzw. per SFTP nach `/var/lib/symcon/modules/`)
+   - macOS: `/Library/Application Support/Symcon/modules/`
+3. Den Symcon-Dienst neu starten. Danach steht die Bibliothek unter **Kern-Instanzen › Modules** bzw. in der Modulverwaltung.
+
+### Weg B: eigenes Git-Repository (empfohlen für Updates)
+
+1. Den Inhalt des Ordners in ein eigenes (privates) Git-Repository hochladen.
+2. In der Konsole **Kern-Instanzen › Module Control** öffnen, auf „Hinzufügen“ klicken und die Repository-URL eintragen.
+3. Updates kommen dann per Klick in der Modulverwaltung.
+
+---
+
+## 2. Einrichtung
+
+### 2.1 Zentrale anlegen
+
+1. **Objektbaum › Instanz hinzufügen › „Rollladen-Zentrale“**.
+2. Im Konfigurationsformular einstellen:
+   - **Tag und Nacht:** Modus (empfohlen: „Wochenplan und Helligkeit“), Helligkeitsvariable, Lux-Schwellen.
+   - **Sonne:** leer lassen, dann wird der Sonnenstand aus dem Location-Modul berechnet. Alternativ eigene Azimut-/Höhenvariablen.
+   - **Beschattung, Hitze, Frost:** Lux-Schwellen, Verzögerungen, Außentemperatur, Hitzeschwelle, Frostschwelle.
+   - **Anwesenheit und Alarmanlage:** frei wählbare Variablen (Bool oder Zahl, Wert > 0 = aktiv, invertierbar).
+   - **Sturm:** DWD-Warnvariable mit Schwelle (z. B. Warnstufe ≥ 2) und optional Windmesser in km/h.
+   - **Feiertage, Ferien, Homeoffice:** Bundesland (Standard Rheinland-Pfalz), zusätzliche freie Tage, Schulferien online, eigene Ferienliste, feste Homeoffice-Tage.
+   - **Funk, Protokoll, Meldungen:** Staffelung in Sekunden, Duty-Cycle-Variable der CCU, Protokollgröße, Visualisierung für Push-Meldungen.
+3. Unter der Zentrale entstehen drei **Wochenpläne** (Normal, Homeoffice, Feiertag). Doppelklick öffnet den Wochenplan-Editor.
+   - Phase **Tag** = Zeitfenster, in dem hochgefahren werden darf.
+   - Phase **Nacht** = Rollläden schließen (spätestens).
+   - Vorgaben: Normal Mo–Fr 06:30–21:30, Sa–So 08:00–22:00; Homeoffice Mo–Fr 07:30–21:30; Feiertag täglich 08:00–22:00.
+
+### 2.2 Rollläden anlegen (je Rollladen eine Instanz)
+
+1. **Instanz hinzufügen › „Rollladen“**, sinnvoll benennen (z. B. „Wohnzimmer“). Der Name erscheint in Kachel und Protokoll.
+2. **Zentrale** auswählen.
+3. **Gerät:**
+
+| Gerät | Positionsvariable (fahren) | Rückmeldung | Fahrstatus | Stopp |
+| --- | --- | --- | --- | --- |
+| HomeMatic, z. B. HM-LC-Bl1PBU-FM | Kanal 1 › LEVEL | leer lassen | Kanal 1 › DIRECTION | leer lassen (STOP der Instanz) |
+| HomeMatic IP, z. B. HmIP-BROLL / HmIP-FROLL | Kanal 4 › LEVEL | Kanal 3 › LEVEL | Kanal 3 › ACTIVITY_STATE | leer lassen (STOP der Instanz) |
+
+   - **Erreichbarkeit:** optional `UNREACH` aus Kanal 0 (Wartungskanal) für die Fehlerüberwachung.
+   - **Fahrzeit:** einmal stoppen, wie lange der Rollladen von ganz offen bis ganz zu braucht. Sie steuert Animation, Staffelung und Fehlerprüfung.
+   - Andere Aktoren: Gerätetyp „Benutzerdefiniert“ und Rohwert bei offen/zu eintragen (z. B. 100 / 0).
+4. **Positionen:** Tag, Nacht, Beschattung, Hitzeschutz, Lüftung, Aussperrschutz, Sturm, Abwesenheit (jeweils 100 % = offen).
+5. **Fenster und Tür:** Kontakt (HmIP-SWDO, Wert > 0 = offen) oder Drehgriff (HmIP-SRH / HM-Sec-RHS: 0 = zu, 1 = gekippt, 2 = offen). Bei offen: Aussperrschutz oder Lüftung, bei gekippt: Lüftung oder nichts.
+6. **Fahrzeiten: Öffnen und Schließen** (pro Rollladen frei wählbar):
+
+| Modus | Öffnen | Schließen |
+| --- | --- | --- |
+| wie Zentrale | Wochenplan + Helligkeit/Sonnenhöhe der Zentrale | Wochenplan + Helligkeit/Sonnenhöhe der Zentrale |
+| nur Wochenplan | zur Tag-Zeit im Plan | zur Nacht-Zeit im Plan |
+| Sonne ± Versatz | Sonnenaufgang + Versatz (Minuten, auch negativ) | Sonnenuntergang + Versatz |
+| Sonne + Wochenplan | Sonnenaufgang, aber frühestens laut Plan und spätestens um „spätestens um“ | Sonnenuntergang, aber spätestens laut Plan und frühestens um „frühestens um“ |
+
+   - **Sommer und Winter unterscheiden:** Haken setzen, Zeitraum Sommer (z. B. 01.04. bis 30.09.) und eigene Winter-Modi wählen. Beispiel: Sommer „Sonne ± Versatz“, Winter „nur Wochenplan“.
+   - **Eigene Wochenpläne:** Haken setzen, dann entstehen unter diesem Rollladen eigene Pläne Normal, Homeoffice und Feiertag (z. B. für Schlafzimmer). Ohne Haken gelten die Pläne der Zentrale.
+   - **Später öffnen am Wochenende/Feiertag:** Zeitversatz in Minuten für kleine Abweichungen.
+   - Die Variable **„Fahrzeiten heute“** zeigt, wann der Rollladen heute öffnet und schließt.
+7. **Beschattung:** Azimut-Bereich der Fassade (Ost ≈ 90°, Süd ≈ 180°, West ≈ 270°) und Sonnenhöhe min/max.
+8. **Schutz, Handbetrieb, Meldungen:** Sperrzeit nach Handbedienung, Tastererkennung, Sturmschutz, Sommerlüften, Reihenfolge beim gestaffelten Fahren, Push.
+
+Unten im Formular gibt es Testknöpfe: Auf, Stopp, Ab, Lüften, Jetzt auswerten, Handbetrieb aufheben.
+
+### 2.3 Visualisierung
+
+- In der **Kachel-Visualisierung** die Zentrale als Kachel hinzufügen: Hausübersicht mit animierten Fenstern, Bedienfeld des ausgewählten Rollladens, Zentraltasten, Schalter und Protokoll mit Filter.
+- Jeden Rollladen kann man zusätzlich einzeln als Kachel einbinden: großes Fenster, Position 0–100 %, Schieberegler, Auf/Stopp/Ab/Lüften, Schalter und letzte Ereignisse.
+- Alle Schalter sind zusätzlich normale Variablen und funktionieren auch im WebFront, in der App, in IPSView und in Ablaufplänen.
+
+---
+
+## 3. So entscheidet ein Rollladen
+
+Die erste zutreffende Regel von oben gewinnt. Gefahren wird nur, wenn sich das Ziel ändert.
+
+1. **Alarm ausgelöst** (und Schalter „Bei Alarm alle hoch“) → 100 %, auch bei inaktiver Automatik
+2. **Automatik aus** (Rollladen oder zentral) → keine automatische Fahrt
+3. **Frostschutz** → keine automatische Fahrt
+4. **Sturm** → Sturmposition
+5. **Handbetrieb mit Sperrzeit** → bleibt stehen
+6. **Abwesenheit** (nur Rollläden mit Schalter „Bei Abwesenheit schließen“) → Abwesenheitsposition
+7. **Alarmanlage scharf** (nur Rollläden mit Schalter „Bei Alarm scharf schließen“) → 0 %
+8. **Nacht** → Nachtposition (mit Sommerlüften: Lüftungsposition)
+9. **Hitzeschutz / Beschattung** → Hitze- bzw. Beschattungsposition
+10. **Tag** → Tagposition
+
+Danach zwei Begrenzungen, die nur nach oben korrigieren:
+
+- **Lüften** (gekipptes Fenster): nicht tiefer als Lüftungsposition, außer bei Sturm, Abwesenheit oder scharfer Alarmanlage.
+- **Aussperrschutz** (Tür/Fenster offen): nicht tiefer als Aussperrposition, immer, auch bei Sturm und „Alle ab“.
+
+**Welcher Wochenplan gilt:** Feiertag oder Ferien → Plan Feiertag; sonst Homeoffice heute → Plan Homeoffice (nur Rollläden mit „Homeoffice-Plan nutzen“); sonst Plan Normal. Hat ein Rollladen eigene Wochenpläne, nimmt er seinen eigenen Plan dieses Typs.
+
+**Tag oder Nacht** ergibt sich aus den Fahrzeiten des Rollladens (Abschnitt 2.2, Punkt 6). Vormittags zählt die Öffnen-Regel, nachmittags die Schließen-Regel.
+
+---
+
+## 4. Befehle für Skripte
+
+```php
+ROL_MoveTo($id, 40);      // auf 40 % offen (startet Sperrzeit)
+ROL_Up($id); ROL_Down($id); ROL_Stop($id); ROL_Ventilate($id);
+ROL_ClearManual($id);     // Sperrzeit aufheben
+ROL_Evaluate($id);        // sofort neu auswerten
+
+ROLZ_AllUp($id); ROLZ_AllDown($id); ROLZ_AllStop($id); ROLZ_AllVentilate($id);
+ROLZ_FetchVacations($id); // Ferien neu laden
+$log = json_decode(ROLZ_GetLog($id), true); // Protokoll, neueste zuerst
+```
+
+---
+
+## 5. Protokoll
+
+Jede Fahrt und jedes wichtige Ereignis wird mit Zeit, Rollladen, Aktion, Grund, Auslöser und Ergebnis gespeichert (Standard: letzte 500 Einträge). Arten: Fahrten, Sicherheit, Fehler, Planwechsel. Optional zusätzlich als Textdatei `rollladen-JJJJ-MM.log` im Log-Ordner von Symcon.
+
+---
+
+## 6. Hinweise
+
+- **Funk-Last:** Automatik- und Zentralfahrten werden nach der eingestellten Reihenfolge gestaffelt. Ist die Duty-Cycle-Variable über dem Grenzwert, werden Komfortfahrten zurückgestellt; Alarm, Sturm und Aussperrschutz fahren immer sofort.
+- **Ferien online:** Die Schulferien kommen von openholidaysapi.org (täglich, ohne Anmeldung). Ohne Internet greifen die eigene Ferienliste und der Schalter „Ferien (manuell)“.
+- **Handbedienung am Taster** wird erkannt, wenn sich die Position ändert, ohne dass das Modul gerade gefahren ist. Danach gilt die Sperrzeit.
+- **Fehlerüberwachung:** Nach Ablauf der Fahrzeit + 10 s wird geprüft, ob die Position erreicht wurde (Toleranz 4 %). Fehler erscheinen im Status, im Protokoll und als Push.

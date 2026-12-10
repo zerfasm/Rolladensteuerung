@@ -1,0 +1,1047 @@
+<?php
+
+declare(strict_types=1);
+
+require_once __DIR__ . '/../libs/RollladenHelper.php';
+
+/**
+ * Rollladen-Zentrale
+ *
+ * Ermittelt hausweite Zustände (Wochenplan, Tag/Nacht, Sonne, Feiertag/Ferien,
+ * Homeoffice, Sturm, Alarm, Abwesenheit), führt das Protokoll und stößt die
+ * Auswertung aller zugeordneten Rollläden an.
+ */
+class RollladenZentrale extends IPSModule
+{
+    use RollladenHelper;
+
+    private const STATES = [
+        'BW' => 'Baden-Württemberg', 'BY' => 'Bayern', 'BE' => 'Berlin', 'BB' => 'Brandenburg',
+        'HB' => 'Bremen', 'HH' => 'Hamburg', 'HE' => 'Hessen', 'MV' => 'Mecklenburg-Vorpommern',
+        'NI' => 'Niedersachsen', 'NW' => 'Nordrhein-Westfalen', 'RP' => 'Rheinland-Pfalz',
+        'SL' => 'Saarland', 'SN' => 'Sachsen', 'ST' => 'Sachsen-Anhalt', 'SH' => 'Schleswig-Holstein',
+        'TH' => 'Thüringen'
+    ];
+
+    public function Create()
+    {
+        parent::Create();
+
+        // Tag/Nacht
+        $this->RegisterPropertyInteger('DayMode', 1);
+        $this->RegisterPropertyInteger('BrightnessVariable', 0);
+        $this->RegisterPropertyFloat('DayLux', 300);
+        $this->RegisterPropertyFloat('NightLux', 30);
+        $this->RegisterPropertyFloat('DayElevation', 2);
+        $this->RegisterPropertyFloat('NightElevation', -3);
+        $this->RegisterPropertyInteger('IsDayVariable', 0);
+        $this->RegisterPropertyInteger('DayNightDelay', 5);
+        $this->RegisterPropertyInteger('RandomMax', 20);
+
+        // Sonne
+        $this->RegisterPropertyInteger('AzimuthVariable', 0);
+        $this->RegisterPropertyInteger('ElevationVariable', 0);
+        $this->RegisterPropertyFloat('Latitude', 0);
+        $this->RegisterPropertyFloat('Longitude', 0);
+
+        // Beschattung, Hitze, Frost
+        $this->RegisterPropertyFloat('ShadeLuxOn', 25000);
+        $this->RegisterPropertyFloat('ShadeLuxOff', 15000);
+        $this->RegisterPropertyInteger('ShadeDelayOn', 3);
+        $this->RegisterPropertyInteger('ShadeDelayOff', 15);
+        $this->RegisterPropertyInteger('TemperatureVariable', 0);
+        $this->RegisterPropertyFloat('HeatThreshold', 26);
+        $this->RegisterPropertyBoolean('FrostEnabled', true);
+        $this->RegisterPropertyFloat('FrostThreshold', 0);
+
+        // Anwesenheit und Alarm
+        $this->RegisterPropertyInteger('PresenceVariable', 0);
+        $this->RegisterPropertyBoolean('PresenceInvert', false);
+        $this->RegisterPropertyInteger('AlarmArmedVariable', 0);
+        $this->RegisterPropertyBoolean('AlarmArmedInvert', false);
+        $this->RegisterPropertyInteger('AlarmTriggeredVariable', 0);
+        $this->RegisterPropertyBoolean('AlarmTriggeredInvert', false);
+
+        // Sturm
+        $this->RegisterPropertyInteger('StormVariable', 0);
+        $this->RegisterPropertyFloat('StormThreshold', 1);
+        $this->RegisterPropertyInteger('WindVariable', 0);
+        $this->RegisterPropertyFloat('WindThreshold', 60);
+        $this->RegisterPropertyInteger('StormHold', 30);
+
+        // Kalender
+        $this->RegisterPropertyString('State', 'RP');
+        $this->RegisterPropertyString('ExtraHolidays', '');
+        $this->RegisterPropertyInteger('HolidayVariable', 0);
+        $this->RegisterPropertyBoolean('VacationOnline', true);
+        $this->RegisterPropertyInteger('VacationVariable', 0);
+        $this->RegisterPropertyString('VacationList', '[]');
+        $this->RegisterPropertyBoolean('HODay1', false);
+        $this->RegisterPropertyBoolean('HODay2', false);
+        $this->RegisterPropertyBoolean('HODay3', false);
+        $this->RegisterPropertyBoolean('HODay4', false);
+        $this->RegisterPropertyBoolean('HODay5', false);
+        $this->RegisterPropertyBoolean('HOAutoReset', true);
+
+        // Funk, Protokoll, Meldungen
+        $this->RegisterPropertyInteger('StaggerSeconds', 3);
+        $this->RegisterPropertyInteger('DutyCycleVariable', 0);
+        $this->RegisterPropertyFloat('DutyCycleLimit', 70);
+        $this->RegisterPropertyInteger('LogSize', 500);
+        $this->RegisterPropertyBoolean('LogFile', false);
+        $this->RegisterPropertyInteger('NotifyInstance', 0);
+        $this->RegisterPropertyBoolean('NotifyStorm', true);
+        $this->RegisterPropertyBoolean('NotifyAlarm', true);
+        $this->RegisterPropertyBoolean('NotifyLockout', true);
+        $this->RegisterPropertyBoolean('NotifyError', true);
+
+        // Laufzeitdaten
+        $this->RegisterAttributeString('State', '{}');
+        $this->RegisterAttributeString('DayState', '{}');
+        $this->RegisterAttributeString('Log', '[]');
+        $this->RegisterAttributeString('OnlineVacations', '[]');
+        $this->RegisterAttributeInteger('OnlineVacationsFetched', 0);
+        $this->RegisterAttributeInteger('StormUntil', 0);
+        $this->RegisterAttributeString('LastDate', '');
+        $this->RegisterAttributeInteger('PhaseId', 1);
+        $this->RegisterAttributeInteger('PhaseIdNormal', 1);
+        $this->RegisterAttributeString('LastBroadcast', '');
+
+        $this->RegisterTimer('Update', 0, 'ROLZ_Update($_IPS[\'TARGET\']);');
+
+        if (method_exists($this, 'SetVisualizationType')) {
+            $this->SetVisualizationType(1);
+        }
+    }
+
+    public function ApplyChanges()
+    {
+        parent::ApplyChanges();
+
+        $this->RegisterAllProfiles();
+
+        $this->RegisterVariableBoolean('Automatik', 'Automatik', '~Switch', 10);
+        $this->RegisterVariableInteger('Zentral', 'Alle Rollläden', 'ROL.Central', 20);
+        $this->RegisterVariableBoolean('Beschattung', 'Beschattung aktiv', '~Switch', 30);
+        $this->RegisterVariableBoolean('AlarmAlleHoch', 'Bei Alarm alle hoch', '~Switch', 40);
+        $this->RegisterVariableBoolean('AbwesenheitSchliessen', 'Abwesenheit/Scharf schließen', '~Switch', 50);
+        $this->RegisterVariableBoolean('Sturmschutz', 'Sturmschutz aktiv', '~Switch', 60);
+        $this->RegisterVariableBoolean('Sommerlueften', 'Sommerlüften', '~Switch', 70);
+        $this->RegisterVariableBoolean('Urlaubsmodus', 'Urlaubsmodus (Zufall)', '~Switch', 80);
+        $this->RegisterVariableBoolean('HomeofficeHeute', 'Homeoffice heute', '~Switch', 90);
+        $this->RegisterVariableBoolean('FeiertagManuell', 'Heute Feiertag (manuell)', '~Switch', 100);
+        $this->RegisterVariableBoolean('FerienManuell', 'Ferien (manuell)', '~Switch', 110);
+        $this->RegisterVariableBoolean('Tag', 'Tag/Nacht', 'ROL.DayNight', 200);
+        $this->RegisterVariableString('AktiverPlan', 'Aktiver Wochenplan', '', 210);
+        $this->RegisterVariableString('Kalender', 'Kalender heute', '', 220);
+        $this->RegisterVariableFloat('Azimut', 'Sonne Azimut', 'ROL.Degree', 230);
+        $this->RegisterVariableFloat('Elevation', 'Sonne Höhe', 'ROL.Degree', 240);
+        $this->RegisterVariableBoolean('SturmAktiv', 'Sturm', 'ROL.Warning', 250);
+        $this->RegisterVariableBoolean('AlarmAktiv', 'Alarm', 'ROL.Warning', 260);
+        $this->RegisterVariableString('Status', 'Status', '', 270);
+
+        foreach (['Automatik', 'Zentral', 'Beschattung', 'AlarmAlleHoch', 'AbwesenheitSchliessen', 'Sturmschutz',
+            'Sommerlueften', 'Urlaubsmodus', 'HomeofficeHeute', 'FeiertagManuell', 'FerienManuell'] as $ident) {
+            $this->EnableAction($ident);
+        }
+
+        // Standardwerte beim ersten Anlegen
+        if ($this->ReadAttributeString('LastDate') === '') {
+            foreach (['Automatik', 'Beschattung', 'AlarmAlleHoch', 'AbwesenheitSchliessen', 'Sturmschutz'] as $ident) {
+                $this->SetValue($ident, true);
+            }
+        }
+
+        // Nachrichten
+        foreach ($this->GetMessageList() as $senderID => $messages) {
+            foreach ($messages as $message) {
+                $this->UnregisterMessage($senderID, $message);
+            }
+        }
+        $this->RegisterMessage(0, IPS_KERNELSTARTED);
+        foreach (['PresenceVariable', 'AlarmArmedVariable', 'AlarmTriggeredVariable', 'StormVariable', 'WindVariable', 'HolidayVariable', 'VacationVariable'] as $prop) {
+            $id = $this->ReadPropertyInteger($prop);
+            if ($this->VarOk($id)) {
+                $this->RegisterMessage($id, VM_UPDATE);
+            }
+        }
+
+        if (IPS_GetKernelRunlevel() !== KR_READY) {
+            return;
+        }
+
+        $this->EnsurePlans();
+        $this->SetTimerInterval('Update', 60 * 1000);
+        $this->Update();
+    }
+
+    public function MessageSink($TimeStamp, $SenderID, $Message, $Data)
+    {
+        if ($Message === IPS_KERNELSTARTED) {
+            $this->ApplyChanges();
+            return;
+        }
+        if ($Message === VM_UPDATE) {
+            // Sicherheitsrelevante Änderung: sofort auswerten
+            $this->UpdateState(false);
+        }
+    }
+
+    public function RequestAction($Ident, $Value)
+    {
+        switch ($Ident) {
+            case 'Zentral':
+                $this->SetValue('Zentral', (int) $Value);
+                $this->CentralCommand((int) $Value);
+                return;
+            case 'Automatik':
+            case 'Beschattung':
+            case 'AlarmAlleHoch':
+            case 'AbwesenheitSchliessen':
+            case 'Sturmschutz':
+            case 'Sommerlueften':
+            case 'Urlaubsmodus':
+            case 'HomeofficeHeute':
+            case 'FeiertagManuell':
+            case 'FerienManuell':
+                $this->SetValue($Ident, (bool) $Value);
+                $this->AddLog('Zentrale', IPS_GetName($this->GetIDForIdent($Ident)) . ($Value ? ' ein' : ' aus'), 'Schalter', 'Bedienung', 'erreicht', 'Planwechsel');
+                $this->UpdateState(true);
+                return;
+            case 'VisuToggle':
+                $ident = (string) $Value;
+                $allowed = ['Automatik', 'Beschattung', 'AlarmAlleHoch', 'AbwesenheitSchliessen', 'Sturmschutz',
+                    'Sommerlueften', 'Urlaubsmodus', 'HomeofficeHeute', 'FeiertagManuell', 'FerienManuell'];
+                if (in_array($ident, $allowed, true)) {
+                    $this->RequestAction($ident, !$this->GetValue($ident));
+                }
+                return;
+            case 'VisuShutter':
+                $cmd = json_decode((string) $Value, true);
+                if (!is_array($cmd) || !isset($cmd['id']) || !in_array((int) $cmd['id'], $this->GetShutters(), true)) {
+                    return;
+                }
+                ROL_VisuCommand((int) $cmd['id'], (string) ($cmd['cmd'] ?? ''), (int) ($cmd['value'] ?? 0));
+                return;
+            case 'VisuReady':
+                $this->PushFullVisu();
+                return;
+        }
+        throw new Exception('Ungültiger Ident: ' . $Ident);
+    }
+
+    // ------------------------------------------------------------------
+    // Öffentliche Funktionen
+    // ------------------------------------------------------------------
+
+    /** Zyklische Auswertung (Timer, jede Minute). */
+    public function Update()
+    {
+        $today = date('Y-m-d');
+        if ($this->ReadAttributeString('LastDate') !== $today) {
+            $first = $this->ReadAttributeString('LastDate') === '';
+            $this->WriteAttributeString('LastDate', $today);
+            if (!$first && $this->ReadPropertyBoolean('HOAutoReset')) {
+                $this->SetValue('HomeofficeHeute', false);
+                $this->SetValue('FeiertagManuell', false);
+            }
+            if ($this->IsHomeofficeWeekday(time())) {
+                $this->SetValue('HomeofficeHeute', true);
+            }
+        }
+        if ($this->ReadPropertyBoolean('VacationOnline') && time() - $this->ReadAttributeInteger('OnlineVacationsFetched') > 86400) {
+            $this->FetchVacations();
+        }
+        $this->UpdateState(true);
+    }
+
+    public function AllUp()
+    {
+        $this->CentralCommand(0);
+    }
+
+    public function AllStop()
+    {
+        $this->CentralCommand(1);
+    }
+
+    public function AllDown()
+    {
+        $this->CentralCommand(2);
+    }
+
+    public function AllVentilate()
+    {
+        $this->CentralCommand(3);
+    }
+
+    /** Liefert den aktuellen Zustand als JSON (für die Rollläden). */
+    public function GetState(): string
+    {
+        return $this->ReadAttributeString('State');
+    }
+
+    /** Phase (true = Tag) eines Wochenplans zu einem Zeitpunkt. */
+    public function GetPlanPhaseAt(string $Plan, int $Timestamp): bool
+    {
+        $eid = $this->PlanEvent($this->InstanceID, $Plan);
+        if ($eid === false) {
+            return true;
+        }
+        return $this->SchedulePhase($eid, $Timestamp);
+    }
+
+    /** Heutige Planzeiten als JSON [Beginn Tag, Beginn Nacht] (Zeitstempel oder null). */
+    public function GetPlanTimes(string $Plan, int $Timestamp): string
+    {
+        $eid = $this->PlanEvent($this->InstanceID, $Plan);
+        return json_encode($eid === false ? [null, null] : $this->PlanTimes($eid, $Timestamp));
+    }
+
+    /** Liefert das Protokoll als JSON (neueste zuerst). */
+    public function GetLog(): string
+    {
+        return $this->ReadAttributeString('Log');
+    }
+
+    /** Neuer Protokolleintrag. Art: Fahrten, Sicherheit, Fehler, Planwechsel. */
+    public function AddLog(string $Shutter, string $Action, string $Reason, string $Source, string $Result, string $Kind)
+    {
+        $entry = [
+            't'      => time(),
+            'name'   => $Shutter,
+            'action' => $Action,
+            'reason' => $Reason,
+            'src'    => $Source,
+            'result' => $Result,
+            'kind'   => $Kind
+        ];
+        $log = json_decode($this->ReadAttributeString('Log'), true);
+        if (!is_array($log)) {
+            $log = [];
+        }
+        array_unshift($log, $entry);
+        $max = max(10, $this->ReadPropertyInteger('LogSize'));
+        if (count($log) > $max) {
+            $log = array_slice($log, 0, $max);
+        }
+        $this->WriteAttributeString('Log', json_encode($log));
+
+        if ($this->ReadPropertyBoolean('LogFile')) {
+            $dir = IPS_GetLogDir();
+            $line = date('d.m.Y H:i:s', $entry['t']) . "\t" . $Shutter . "\t" . $Action . "\t" . $Reason . "\t" . $Source . "\t" . $Result . PHP_EOL;
+            @file_put_contents($dir . 'rollladen-' . date('Y-m') . '.log', $line, FILE_APPEND);
+        }
+        $this->PushVisu(['type' => 'log', 'entry' => $this->FormatLogEntry($entry)]);
+    }
+
+    /** Push-Nachricht. Art: storm, alarm, lockout, error. */
+    public function Notify(string $Kind, string $Title, string $Text)
+    {
+        $map = ['storm' => 'NotifyStorm', 'alarm' => 'NotifyAlarm', 'lockout' => 'NotifyLockout', 'error' => 'NotifyError'];
+        if (!isset($map[$Kind]) || !$this->ReadPropertyBoolean($map[$Kind])) {
+            return;
+        }
+        $id = $this->ReadPropertyInteger('NotifyInstance');
+        if ($id <= 1 || !@IPS_InstanceExists($id)) {
+            return;
+        }
+        try {
+            if (function_exists('VISU_PostNotification')) {
+                @VISU_PostNotification($id, $Title, $Text, 'Warning', $this->InstanceID);
+                return;
+            }
+            if (function_exists('WFC_PushNotification')) {
+                @WFC_PushNotification($id, $Title, $Text, '', 0);
+            }
+        } catch (Throwable $e) {
+            $this->SendDebug('Notify', $e->getMessage(), 0);
+        }
+    }
+
+    /** Wird von einem Rollladen aufgerufen, wenn sich seine Anzeige geändert hat. */
+    public function ShutterChanged(int $ShutterID)
+    {
+        $data = json_decode(ROL_GetVisuData($ShutterID), true);
+        if (is_array($data)) {
+            $this->PushVisu(['type' => 'shutter', 'shutter' => $data]);
+        }
+    }
+
+    /** Ferientermine sofort neu abrufen. */
+    public function FetchVacations()
+    {
+        $this->WriteAttributeInteger('OnlineVacationsFetched', time());
+        $state = $this->ReadPropertyString('State');
+        $from = date('Y') . '-01-01';
+        $to = (date('Y') + 1) . '-12-31';
+        $url = 'https://openholidaysapi.org/SchoolHolidays?countryIsoCode=DE&subdivisionCode=DE-' . urlencode($state)
+            . '&languageIsoCode=DE&validFrom=' . $from . '&validTo=' . $to;
+        $raw = false;
+        if (function_exists('Sys_GetURLContentEx')) {
+            $raw = @Sys_GetURLContentEx($url, ['Timeout' => 10000, 'Headers' => ['Accept: application/json']]);
+        } else {
+            $ctx = stream_context_create(['http' => ['timeout' => 10, 'header' => "Accept: application/json\r\n"]]);
+            $raw = @file_get_contents($url, false, $ctx);
+        }
+        $data = is_string($raw) ? json_decode($raw, true) : null;
+        if (!is_array($data)) {
+            $this->SendDebug('Ferien', 'Abruf fehlgeschlagen', 0);
+            return;
+        }
+        $list = [];
+        foreach ($data as $item) {
+            if (!isset($item['startDate'], $item['endDate'])) {
+                continue;
+            }
+            $name = 'Ferien';
+            if (isset($item['name'][0]['text'])) {
+                $name = (string) $item['name'][0]['text'];
+            }
+            $list[] = ['from' => substr((string) $item['startDate'], 0, 10), 'to' => substr((string) $item['endDate'], 0, 10), 'name' => $name];
+        }
+        $this->WriteAttributeString('OnlineVacations', json_encode($list));
+        $this->SendDebug('Ferien', count($list) . ' Zeiträume geladen', 0);
+    }
+
+    public function GetConfigurationForm()
+    {
+        $form = json_decode(file_get_contents(__DIR__ . '/form.json'), true);
+        $rows = [];
+        foreach ($this->GetShutters() as $id) {
+            $pos = @IPS_GetObjectIDByIdent('Position', $id);
+            $st = @IPS_GetObjectIDByIdent('Status', $id);
+            $rows[] = [
+                'name'     => IPS_GetName($id),
+                'position' => $pos ? GetValueInteger($pos) . ' %' : '-',
+                'status'   => $st ? GetValueString($st) : ''
+            ];
+        }
+        $vac = json_decode($this->ReadAttributeString('OnlineVacations'), true) ?: [];
+        $vacText = [];
+        foreach ($vac as $v) {
+            if ($v['to'] >= date('Y-m-d')) {
+                $vacText[] = $v['name'] . ' ' . date('d.m.', strtotime($v['from'])) . '–' . date('d.m.Y', strtotime($v['to']));
+            }
+        }
+        $this->PatchForm($form['actions'], 'ShutterList', 'values', $rows);
+        $this->PatchForm($form['elements'], 'VacationInfo', 'caption', $vacText ? 'Geladene Ferien: ' . implode(', ', array_slice($vacText, 0, 6)) : 'Noch keine Ferien geladen.');
+        $this->PatchForm($form['elements'], 'HolidayInfo', 'caption', 'Feiertage ' . date('Y') . ': ' . implode(', ', array_map(function ($d, $n) {
+            return date('d.m.', strtotime($d)) . ' ' . $n;
+        }, array_keys($this->Holidays((int) date('Y'))), $this->Holidays((int) date('Y')))));
+        return json_encode($form);
+    }
+
+    public function GetVisualizationTile()
+    {
+        $html = file_get_contents(__DIR__ . '/module.html');
+        return $html . '<script>handleMessage(' . json_encode(json_encode($this->FullVisuData())) . ');</script>';
+    }
+
+    // ------------------------------------------------------------------
+    // Zustand
+    // ------------------------------------------------------------------
+
+    private function UpdateState(bool $fromTimer)
+    {
+        $now = time();
+        $old = json_decode($this->ReadAttributeString('State'), true) ?: [];
+
+        // Sonne
+        [$azimuth, $elevation] = $this->SunPosition($now);
+        [$sunrise, $sunset, $solarNoon] = $this->SunTimes($now);
+
+        // Sensoren
+        $brightness = $this->ReadNumber($this->ReadPropertyInteger('BrightnessVariable'));
+        $temperature = $this->ReadNumber($this->ReadPropertyInteger('TemperatureVariable'));
+
+        // Kalender und Plan
+        $holidayName = $this->HolidayName($now);
+        $vacationName = $this->VacationName($now);
+        $holiday = $holidayName !== '' || $vacationName !== '';
+        $homeoffice = !$holiday && $this->GetValue('HomeofficeHeute');
+        $plan = $holiday ? 'Feiertag' : ($homeoffice ? 'Homeoffice' : 'Normal');
+        $dow = (int) date('N', $now);
+        $weekendLike = $dow >= 6 || $holiday;
+
+        // Tag/Nacht für aktiven Plan und Normalplan
+        $dayActive = $this->ComputeDay('active', $plan, $now, $brightness, $elevation);
+        $dayNormal = $plan === 'Homeoffice' ? $this->ComputeDay('normal', 'Normal', $now, $brightness, $elevation) : $dayActive;
+        // Sensor allein (für Rollläden mit eigenem Wochenplan)
+        $sensorDay = $this->ComputeDay('sensor', '', $now, $brightness, $elevation);
+
+        $phaseId = $this->ReadAttributeInteger('PhaseId');
+        if (isset($old['dayActive']) && $old['dayActive'] !== $dayActive) {
+            $phaseId++;
+            $this->WriteAttributeInteger('PhaseId', $phaseId);
+            $this->AddLog('Zentrale', $dayActive ? 'Tag beginnt' : 'Nacht beginnt', 'Plan ' . $plan . $this->SensorText($brightness, $elevation), 'Wochenplan', 'erreicht', 'Planwechsel');
+        }
+        $phaseIdNormal = $this->ReadAttributeInteger('PhaseIdNormal');
+        if (isset($old['dayNormal']) && $old['dayNormal'] !== $dayNormal) {
+            $phaseIdNormal++;
+            $this->WriteAttributeInteger('PhaseIdNormal', $phaseIdNormal);
+        }
+        if (isset($old['plan']) && $old['plan'] !== $plan) {
+            $this->AddLog('Zentrale', 'Wochenplan ' . $plan . ' aktiv', $holidayName ?: ($vacationName ?: ($homeoffice ? 'Homeoffice' : 'Werktag')), 'Zentrale', 'erreicht', 'Planwechsel');
+        }
+
+        // Anwesenheit, Alarm
+        $presence = $this->ReadFlag($this->ReadPropertyInteger('PresenceVariable'), $this->ReadPropertyBoolean('PresenceInvert'));
+        $armed = $this->ReadFlag($this->ReadPropertyInteger('AlarmArmedVariable'), $this->ReadPropertyBoolean('AlarmArmedInvert'));
+        $triggered = $this->ReadFlag($this->ReadPropertyInteger('AlarmTriggeredVariable'), $this->ReadPropertyBoolean('AlarmTriggeredInvert'));
+        $closeEnabled = $this->GetValue('AbwesenheitSchliessen');
+        $alarm = ($triggered === true) && $this->GetValue('AlarmAlleHoch');
+        if ($alarm && empty($old['alarm'])) {
+            $this->AddLog('Zentrale', 'Alarm: alle Rollläden auf', 'Alarmanlage ausgelöst', 'Zentrale', 'erreicht', 'Sicherheit');
+            $this->Notify('alarm', 'Alarm', 'Alarm ausgelöst: alle Rollläden fahren hoch.');
+        }
+
+        // Sturm
+        $storm = $this->ComputeStorm($now, $old);
+
+        // Duty Cycle
+        $duty = $this->ReadNumber($this->ReadPropertyInteger('DutyCycleVariable'));
+        $dutyHigh = $duty !== null && $duty >= $this->ReadPropertyFloat('DutyCycleLimit');
+
+        $state = [
+            'ts'            => $now,
+            'auto'          => (bool) $this->GetValue('Automatik'),
+            'alarm'         => $alarm,
+            'armed'         => $closeEnabled && $armed === true,
+            'absent'        => $closeEnabled && $presence === false,
+            'storm'         => $storm && $this->GetValue('Sturmschutz'),
+            'stormRaw'      => $storm,
+            'frost'         => $this->ReadPropertyBoolean('FrostEnabled') && $temperature !== null && $temperature <= $this->ReadPropertyFloat('FrostThreshold'),
+            'heat'          => $temperature !== null && $temperature >= $this->ReadPropertyFloat('HeatThreshold'),
+            'shadeEnabled'  => (bool) $this->GetValue('Beschattung'),
+            'summerVent'    => (bool) $this->GetValue('Sommerlueften'),
+            'brightness'    => $brightness,
+            'temperature'   => $temperature,
+            'azimuth'       => $azimuth,
+            'elevation'     => $elevation,
+            'shadeLuxOn'    => $this->ReadPropertyFloat('ShadeLuxOn'),
+            'shadeLuxOff'   => $this->ReadPropertyFloat('ShadeLuxOff'),
+            'shadeDelayOn'  => $this->ReadPropertyInteger('ShadeDelayOn'),
+            'shadeDelayOff' => $this->ReadPropertyInteger('ShadeDelayOff'),
+            'plan'          => $plan,
+            'holiday'       => $holiday,
+            'homeoffice'    => $homeoffice,
+            'weekendLike'   => $weekendLike,
+            'sunrise'       => $sunrise,
+            'sunset'        => $sunset,
+            'solarNoon'     => $solarNoon,
+            'sensorDay'     => $sensorDay,
+            'dayActive'     => $dayActive,
+            'dayNormal'     => $dayNormal,
+            'phaseId'       => $phaseId,
+            'phaseIdNormal' => $phaseIdNormal,
+            'stagger'       => max(0, $this->ReadPropertyInteger('StaggerSeconds')),
+            'dutyHigh'      => $dutyHigh
+        ];
+        $this->WriteAttributeString('State', json_encode($state));
+
+        // Variablen
+        $this->SetValueIfChanged('Tag', $dayActive);
+        $this->SetValueIfChanged('AktiverPlan', $plan);
+        $this->SetValueIfChanged('Kalender', $holidayName !== '' ? 'Feiertag: ' . $holidayName : ($vacationName !== '' ? 'Ferien: ' . $vacationName : ($homeoffice ? 'Homeoffice' : ($dow >= 6 ? 'Wochenende' : 'Werktag'))));
+        if ($azimuth !== null) {
+            $this->SetValueIfChanged('Azimut', round($azimuth, 1));
+        }
+        if ($elevation !== null) {
+            $this->SetValueIfChanged('Elevation', round($elevation, 1));
+        }
+        $this->SetValueIfChanged('SturmAktiv', $storm);
+        $this->SetValueIfChanged('AlarmAktiv', $triggered === true);
+        $statusParts = [$dayActive ? 'Tag' : 'Nacht', 'Plan ' . $plan];
+        if ($state['storm']) {
+            $statusParts[] = 'Sturm';
+        }
+        if ($alarm) {
+            $statusParts[] = 'Alarm';
+        }
+        if ($state['frost']) {
+            $statusParts[] = 'Frostschutz';
+        }
+        if ($dutyHigh) {
+            $statusParts[] = 'Duty Cycle hoch';
+        }
+        $this->SetValueIfChanged('Status', implode(' · ', $statusParts));
+
+        // Rollläden anstoßen: jede Minute oder bei relevanter Änderung
+        $key = json_encode([$state['auto'], $alarm, $state['armed'], $state['absent'], $state['storm'], $state['frost'], $dayActive, $dayNormal, $plan, $state['summerVent'], $state['shadeEnabled'], $dutyHigh]);
+        if ($fromTimer || $key !== $this->ReadAttributeString('LastBroadcast')) {
+            $this->WriteAttributeString('LastBroadcast', $key);
+            foreach ($this->GetShutters() as $id) {
+                ROL_Evaluate($id);
+            }
+        }
+        $this->PushVisu(['type' => 'info', 'info' => $this->InfoData($state)]);
+    }
+
+    private function SetValueIfChanged(string $ident, $value)
+    {
+        if ($this->GetValue($ident) !== $value) {
+            $this->SetValue($ident, $value);
+        }
+    }
+
+    private function SensorText(?float $brightness, ?float $elevation): string
+    {
+        switch ($this->ReadPropertyInteger('DayMode')) {
+            case 1:
+                return $brightness !== null ? ', ' . round($brightness) . ' lx' : '';
+            case 2:
+                return $elevation !== null ? ', Sonne ' . round($elevation, 1) . '°' : '';
+        }
+        return '';
+    }
+
+    /** Tag/Nacht mit Hysterese, Verzögerung und Zufallsversatz. */
+    private function ComputeDay(string $key, string $plan, int $now, ?float $brightness, ?float $elevation): bool
+    {
+        $all = json_decode($this->ReadAttributeString('DayState'), true) ?: [];
+        $st = $all[$key] ?? ['day' => null, 'pendVal' => null, 'pendAt' => 0];
+
+        $planDay = $plan === '' ? true : $this->GetPlanPhaseAt($plan, $now);
+        $current = $st['day'];
+        $wasDay = $current === true;
+
+        $sensor = true;
+        switch ($this->ReadPropertyInteger('DayMode')) {
+            case 1:
+                if ($brightness !== null) {
+                    $sensor = $brightness >= ($wasDay ? $this->ReadPropertyFloat('NightLux') : $this->ReadPropertyFloat('DayLux'));
+                }
+                break;
+            case 2:
+                if ($elevation !== null) {
+                    $sensor = $elevation >= ($wasDay ? $this->ReadPropertyFloat('NightElevation') : $this->ReadPropertyFloat('DayElevation'));
+                }
+                break;
+            case 3:
+                $f = $this->ReadFlag($this->ReadPropertyInteger('IsDayVariable'));
+                if ($f !== null) {
+                    $sensor = $f;
+                }
+                break;
+        }
+        $raw = $planDay && $sensor;
+
+        if ($current === null) {
+            $st = ['day' => $raw, 'pendVal' => null, 'pendAt' => 0];
+        } elseif ($raw !== $current) {
+            if ($st['pendVal'] !== $raw) {
+                $delay = ($planDay ? $this->ReadPropertyInteger('DayNightDelay') : 0) * 60;
+                if ($this->GetValue('Urlaubsmodus')) {
+                    $delay += random_int(0, max(0, $this->ReadPropertyInteger('RandomMax')) * 60);
+                }
+                $st['pendVal'] = $raw;
+                $st['pendAt'] = $now + $delay;
+            }
+            if ($now >= $st['pendAt']) {
+                $st = ['day' => $raw, 'pendVal' => null, 'pendAt' => 0];
+            }
+        } else {
+            $st['pendVal'] = null;
+            $st['pendAt'] = 0;
+        }
+        $all[$key] = $st;
+        $this->WriteAttributeString('DayState', json_encode($all));
+        return (bool) $st['day'];
+    }
+
+    private function ComputeStorm(int $now, array $old): bool
+    {
+        $warn = $this->ReadNumber($this->ReadPropertyInteger('StormVariable'));
+        $wind = $this->ReadNumber($this->ReadPropertyInteger('WindVariable'));
+        $active = ($warn !== null && $warn >= $this->ReadPropertyFloat('StormThreshold'))
+            || ($wind !== null && $wind >= $this->ReadPropertyFloat('WindThreshold'));
+        $until = $this->ReadAttributeInteger('StormUntil');
+        if ($active) {
+            $this->WriteAttributeInteger('StormUntil', $now + $this->ReadPropertyInteger('StormHold') * 60);
+            if (empty($old['stormRaw'])) {
+                $txt = [];
+                if ($warn !== null) {
+                    $txt[] = 'DWD-Warnung ' . $warn;
+                }
+                if ($wind !== null) {
+                    $txt[] = 'Wind ' . round($wind) . ' km/h';
+                }
+                $this->AddLog('Zentrale', 'Sturmwarnung', implode(', ', $txt), 'Zentrale', 'erreicht', 'Sicherheit');
+                $this->Notify('storm', 'Sturm', 'Sturmwarnung: Rollläden fahren in Sturmposition.');
+            }
+            return true;
+        }
+        if ($until > $now) {
+            return true;
+        }
+        if (!empty($old['stormRaw'])) {
+            $this->AddLog('Zentrale', 'Sturmwarnung beendet', 'Haltezeit ' . $this->ReadPropertyInteger('StormHold') . ' min abgelaufen', 'Zentrale', 'erreicht', 'Sicherheit');
+        }
+        return false;
+    }
+
+    private function CentralCommand(int $cmd)
+    {
+        $names = ['up', 'stop', 'down', 'vent'];
+        $labels = ['Alle auf', 'Stopp alle', 'Alle ab', 'Alle lüften'];
+        if (!isset($names[$cmd])) {
+            return;
+        }
+        $this->AddLog('Zentrale', $labels[$cmd], 'Zentralbefehl', 'Bedienung', 'erreicht', 'Fahrten');
+        foreach ($this->GetShutters() as $id) {
+            ROL_CentralCommand($id, $names[$cmd]);
+        }
+    }
+
+    /** IDs aller Rollläden, die dieser Zentrale zugeordnet sind. */
+    private function GetShutters(): array
+    {
+        $result = [];
+        foreach (IPS_GetInstanceListByModuleID(self::$GUID_ROLLLADEN) as $id) {
+            if (IPS_GetProperty($id, 'ControllerID') === $this->InstanceID) {
+                $result[] = $id;
+            }
+        }
+        usort($result, function ($a, $b) {
+            $pa = IPS_GetObject($a)['ObjectPosition'];
+            $pb = IPS_GetObject($b)['ObjectPosition'];
+            return $pa === $pb ? strcmp(IPS_GetName($a), IPS_GetName($b)) : $pa <=> $pb;
+        });
+        return $result;
+    }
+
+    // ------------------------------------------------------------------
+    // Wochenpläne
+    // ------------------------------------------------------------------
+
+    private function EnsurePlans()
+    {
+        $this->CreatePlans($this->InstanceID, 'ROLZ_Update(' . $this->InstanceID . ');', 300);
+    }
+
+    // ------------------------------------------------------------------
+    // Kalender
+    // ------------------------------------------------------------------
+
+    private function IsHomeofficeWeekday(int $ts): bool
+    {
+        $dow = (int) date('N', $ts);
+        return $dow <= 5 && $this->ReadPropertyBoolean('HODay' . $dow) && $this->HolidayName($ts) === '';
+    }
+
+    private function HolidayName(int $ts): string
+    {
+        if ($this->GetValue('FeiertagManuell')) {
+            return 'manuell';
+        }
+        $ext = $this->ReadFlag($this->ReadPropertyInteger('HolidayVariable'));
+        if ($ext === true) {
+            return 'Feiertag';
+        }
+        $date = date('Y-m-d', $ts);
+        $list = $this->Holidays((int) date('Y', $ts));
+        if (isset($list[$date])) {
+            return $list[$date];
+        }
+        foreach (preg_split('/[,;\s]+/', $this->ReadPropertyString('ExtraHolidays')) as $d) {
+            if (preg_match('/^(\d{1,2})\.(\d{1,2})\.?(\d{4})?$/', trim($d), $m)) {
+                $y = isset($m[3]) && $m[3] !== '' ? (int) $m[3] : (int) date('Y', $ts);
+                if (sprintf('%04d-%02d-%02d', $y, (int) $m[2], (int) $m[1]) === $date) {
+                    return 'Zusatztag';
+                }
+            }
+        }
+        return '';
+    }
+
+    private function VacationName(int $ts): string
+    {
+        if ($this->GetValue('FerienManuell')) {
+            return 'manuell';
+        }
+        if ($this->ReadFlag($this->ReadPropertyInteger('VacationVariable')) === true) {
+            return 'Ferien';
+        }
+        $date = date('Y-m-d', $ts);
+        $list = json_decode($this->ReadPropertyString('VacationList'), true) ?: [];
+        foreach ($list as $v) {
+            $from = $this->ParseDate((string) ($v['From'] ?? ''));
+            $to = $this->ParseDate((string) ($v['To'] ?? ''));
+            if ($from !== '' && $to !== '' && $date >= $from && $date <= $to) {
+                return (string) ($v['Name'] ?? '') ?: 'Ferien';
+            }
+        }
+        if ($this->ReadPropertyBoolean('VacationOnline')) {
+            foreach (json_decode($this->ReadAttributeString('OnlineVacations'), true) ?: [] as $v) {
+                if ($date >= $v['from'] && $date <= $v['to']) {
+                    return $v['name'];
+                }
+            }
+        }
+        return '';
+    }
+
+    private function ParseDate(string $s): string
+    {
+        $s = trim($s);
+        if (preg_match('/^(\d{4})-(\d{2})-(\d{2})/', $s, $m)) {
+            return $m[1] . '-' . $m[2] . '-' . $m[3];
+        }
+        if (preg_match('/^(\d{1,2})\.(\d{1,2})\.(\d{4})$/', $s, $m)) {
+            return sprintf('%04d-%02d-%02d', (int) $m[3], (int) $m[2], (int) $m[1]);
+        }
+        // Datumsauswahl der Konsole liefert JSON {"year":..,"month":..,"day":..}
+        $j = json_decode($s, true);
+        if (is_array($j) && isset($j['year'], $j['month'], $j['day']) && $j['year'] > 0) {
+            return sprintf('%04d-%02d-%02d', $j['year'], $j['month'], $j['day']);
+        }
+        return '';
+    }
+
+    /** Gesetzliche Feiertage eines Jahres für das eingestellte Bundesland: [Y-m-d => Name]. */
+    private function Holidays(int $year): array
+    {
+        $state = $this->ReadPropertyString('State');
+        $easter = $this->EasterSunday($year);
+        $e = function (int $offset) use ($easter) {
+            return date('Y-m-d', $easter + $offset * 86400 + 7200);
+        };
+        $d = function (int $m, int $day) use ($year) {
+            return sprintf('%04d-%02d-%02d', $year, $m, $day);
+        };
+        $list = [
+            $d(1, 1)   => 'Neujahr',
+            $e(-2)     => 'Karfreitag',
+            $e(1)      => 'Ostermontag',
+            $d(5, 1)   => 'Tag der Arbeit',
+            $e(39)     => 'Christi Himmelfahrt',
+            $e(50)     => 'Pfingstmontag',
+            $d(10, 3)  => 'Tag der Deutschen Einheit',
+            $d(12, 25) => '1. Weihnachtstag',
+            $d(12, 26) => '2. Weihnachtstag'
+        ];
+        if (in_array($state, ['BW', 'BY', 'ST'], true)) {
+            $list[$d(1, 6)] = 'Heilige Drei Könige';
+        }
+        if (in_array($state, ['BE', 'MV'], true)) {
+            $list[$d(3, 8)] = 'Frauentag';
+        }
+        if (in_array($state, ['BW', 'BY', 'HE', 'NW', 'RP', 'SL'], true)) {
+            $list[$e(60)] = 'Fronleichnam';
+        }
+        if ($state === 'SL') {
+            $list[$d(8, 15)] = 'Mariä Himmelfahrt';
+        }
+        if ($state === 'TH') {
+            $list[$d(9, 20)] = 'Weltkindertag';
+        }
+        if (in_array($state, ['BB', 'HB', 'HH', 'MV', 'NI', 'SN', 'ST', 'SH', 'TH'], true)) {
+            $list[$d(10, 31)] = 'Reformationstag';
+        }
+        if (in_array($state, ['BW', 'BY', 'NW', 'RP', 'SL'], true)) {
+            $list[$d(11, 1)] = 'Allerheiligen';
+        }
+        if ($state === 'SN') {
+            $nov22 = mktime(12, 0, 0, 11, 22, $year);
+            $back = ((int) date('N', $nov22) - 3 + 7) % 7;
+            $list[date('Y-m-d', $nov22 - $back * 86400)] = 'Buß- und Bettag';
+        }
+        ksort($list);
+        return $list;
+    }
+
+    /** Ostersonntag (Gaußsche Osterformel, gregorianisch), Mitternacht lokale Zeit. */
+    private function EasterSunday(int $y): int
+    {
+        $a = $y % 19;
+        $b = intdiv($y, 100);
+        $c = $y % 100;
+        $d = intdiv($b, 4);
+        $e = $b % 4;
+        $f = intdiv($b + 8, 25);
+        $g = intdiv($b - $f + 1, 3);
+        $h = (19 * $a + $b - $d - $g + 15) % 30;
+        $i = intdiv($c, 4);
+        $k = $c % 4;
+        $l = (32 + 2 * $e + 2 * $i - $h - $k) % 7;
+        $m = intdiv($a + 11 * $h + 22 * $l, 451);
+        $month = intdiv($h + $l - 7 * $m + 114, 31);
+        $day = (($h + $l - 7 * $m + 114) % 31) + 1;
+        return mktime(0, 0, 0, $month, $day, $y);
+    }
+
+    // ------------------------------------------------------------------
+    // Sonne
+    // ------------------------------------------------------------------
+
+    private function SunPosition(int $ts): array
+    {
+        $az = $this->ReadNumber($this->ReadPropertyInteger('AzimuthVariable'));
+        $el = $this->ReadNumber($this->ReadPropertyInteger('ElevationVariable'));
+        if ($az !== null && $el !== null) {
+            return [$az, $el];
+        }
+        $ll = $this->LatLon();
+        if ($ll === null) {
+            return [$az, $el];
+        }
+        [$calcAz, $calcEl] = $this->CalcSun($ts, $ll[0], $ll[1]);
+        return [$az ?? $calcAz, $el ?? $calcEl];
+    }
+
+    /** Standort: Koordinaten aus dem Formular, sonst aus dem Location-Modul. */
+    private function LatLon(): ?array
+    {
+        $lat = $this->ReadPropertyFloat('Latitude');
+        $lon = $this->ReadPropertyFloat('Longitude');
+        if ($lat == 0 && $lon == 0) {
+            foreach (IPS_GetInstanceListByModuleID(self::$GUID_LOCATION) as $loc) {
+                $l = json_decode((string) @IPS_GetProperty($loc, 'Location'), true);
+                if (is_array($l) && isset($l['latitude'], $l['longitude'])) {
+                    $lat = (float) $l['latitude'];
+                    $lon = (float) $l['longitude'];
+                    break;
+                }
+            }
+        }
+        return ($lat == 0 && $lon == 0) ? null : [$lat, $lon];
+    }
+
+    /** Sonnenaufgang, Sonnenuntergang und Mittag heute (Zeitstempel oder null). */
+    private function SunTimes(int $ts): array
+    {
+        $ll = $this->LatLon();
+        if ($ll === null) {
+            return [null, null, mktime(13, 0, 0, (int) date('n', $ts), (int) date('j', $ts), (int) date('Y', $ts))];
+        }
+        $info = date_sun_info(mktime(12, 0, 0, (int) date('n', $ts), (int) date('j', $ts), (int) date('Y', $ts)), $ll[0], $ll[1]);
+        $rise = is_int($info['sunrise']) ? $info['sunrise'] : null;
+        $set = is_int($info['sunset']) ? $info['sunset'] : null;
+        $noon = is_int($info['transit']) ? $info['transit'] : mktime(13, 0, 0, (int) date('n', $ts), (int) date('j', $ts), (int) date('Y', $ts));
+        return [$rise, $set, $noon];
+    }
+
+    /** Sonnenstand (Azimut ab Nord im Uhrzeigersinn, Höhe in Grad). */
+    private function CalcSun(int $ts, float $lat, float $lon): array
+    {
+        $n = $ts / 86400.0 + 2440587.5 - 2451545.0;
+        $L = fmod(280.460 + 0.9856474 * $n, 360);
+        $g = deg2rad(fmod(357.528 + 0.9856003 * $n, 360));
+        $lambda = deg2rad($L + 1.915 * sin($g) + 0.020 * sin(2 * $g));
+        $eps = deg2rad(23.439 - 0.0000004 * $n);
+        $ra = atan2(cos($eps) * sin($lambda), cos($lambda));
+        $dec = asin(sin($eps) * sin($lambda));
+        $gmst = fmod(18.697374558 + 24.06570982441908 * $n, 24);
+        $ha = deg2rad($gmst * 15 + $lon) - $ra;
+        $phi = deg2rad($lat);
+        $el = asin(sin($phi) * sin($dec) + cos($phi) * cos($dec) * cos($ha));
+        $az = atan2(-sin($ha), tan($dec) * cos($phi) - sin($phi) * cos($ha));
+        return [fmod(rad2deg($az) + 360, 360), rad2deg($el)];
+    }
+
+    // ------------------------------------------------------------------
+    // Visualisierung
+    // ------------------------------------------------------------------
+
+    private function PushVisu(array $data)
+    {
+        if (method_exists($this, 'UpdateVisualizationValue')) {
+            $this->UpdateVisualizationValue(json_encode($data));
+        }
+    }
+
+    private function PushFullVisu()
+    {
+        $this->PushVisu($this->FullVisuData());
+    }
+
+    private function FullVisuData(): array
+    {
+        $state = json_decode($this->ReadAttributeString('State'), true) ?: [];
+        $shutters = [];
+        foreach ($this->GetShutters() as $id) {
+            $d = json_decode(ROL_GetVisuData($id), true);
+            if (is_array($d)) {
+                $shutters[] = $d;
+            }
+        }
+        $log = [];
+        foreach (array_slice(json_decode($this->ReadAttributeString('Log'), true) ?: [], 0, 100) as $e) {
+            $log[] = $this->FormatLogEntry($e);
+        }
+        return [
+            'type'     => 'full',
+            'info'     => $this->InfoData($state),
+            'shutters' => $shutters,
+            'log'      => $log
+        ];
+    }
+
+    private function InfoData(array $state): array
+    {
+        $toggles = [];
+        foreach (['Automatik' => 'Automatik', 'Beschattung' => 'Beschattung', 'AlarmAlleHoch' => 'Bei Alarm alle hoch',
+            'AbwesenheitSchliessen' => 'Abwesenheit schließen', 'Sturmschutz' => 'Sturmschutz', 'Sommerlueften' => 'Sommerlüften',
+            'Urlaubsmodus' => 'Urlaubsmodus', 'HomeofficeHeute' => 'Homeoffice heute'] as $ident => $label) {
+            $toggles[] = ['key' => $ident, 'label' => $label, 'on' => (bool) $this->GetValue($ident)];
+        }
+        $chips = [];
+        $chips[] = !empty($state['dayActive']) ? 'Tag' : 'Nacht';
+        $chips[] = 'Plan ' . ($state['plan'] ?? 'Normal');
+        $chips[] = $this->GetValue('Kalender');
+        if (isset($state['brightness']) && $state['brightness'] !== null) {
+            $chips[] = number_format((float) $state['brightness'], 0, ',', '.') . ' lx';
+        }
+        if (isset($state['temperature']) && $state['temperature'] !== null) {
+            $chips[] = round((float) $state['temperature'], 1) . ' °C';
+        }
+        if (!empty($state['sunrise']) && !empty($state['sunset'])) {
+            $chips[] = 'Sonne ' . date('H:i', (int) $state['sunrise']) . '–' . date('H:i', (int) $state['sunset']);
+        }
+        if (isset($state['azimuth'], $state['elevation']) && $state['azimuth'] !== null) {
+            $chips[] = 'Sonne ' . round((float) $state['azimuth']) . '° / ' . round((float) $state['elevation']) . '°';
+        }
+        $warn = [];
+        if (!empty($state['storm'])) {
+            $warn[] = 'Sturm';
+        }
+        if (!empty($state['alarm'])) {
+            $warn[] = 'Alarm';
+        }
+        if (!empty($state['frost'])) {
+            $warn[] = 'Frostschutz';
+        }
+        if (!empty($state['dutyHigh'])) {
+            $warn[] = 'Duty Cycle hoch';
+        }
+        return ['chips' => $chips, 'warnings' => $warn, 'toggles' => $toggles];
+    }
+
+    private function FormatLogEntry(array $e): array
+    {
+        return [
+            't'      => date('d.m. H:i:s', (int) $e['t']),
+            'name'   => $e['name'],
+            'action' => $e['action'],
+            'reason' => $e['reason'],
+            'src'    => $e['src'],
+            'result' => $e['result'],
+            'kind'   => $e['kind']
+        ];
+    }
+
+    private function PatchForm(array &$elements, string $name, string $key, $value): bool
+    {
+        foreach ($elements as &$el) {
+            if (($el['name'] ?? '') === $name) {
+                $el[$key] = $value;
+                return true;
+            }
+            if (isset($el['items']) && $this->PatchForm($el['items'], $name, $key, $value)) {
+                return true;
+            }
+        }
+        return false;
+    }
+}

@@ -1,0 +1,542 @@
+{
+    "elements": [
+        {
+            "type": "SelectInstance",
+            "name": "ControllerID",
+            "caption": "Rollladen-Zentrale",
+            "validModules": [
+                "{49472F3D-B280-4AC3-8AD8-AEFF569916AA}"
+            ]
+        },
+        {
+            "type": "ExpansionPanel",
+            "caption": "Gerät",
+            "expanded": true,
+            "items": [
+                {
+                    "type": "Select",
+                    "name": "DeviceType",
+                    "caption": "Gerätetyp",
+                    "options": [
+                        {
+                            "caption": "HomeMatic (LEVEL 1,0 = offen)",
+                            "value": 0
+                        },
+                        {
+                            "caption": "HomeMatic IP (LEVEL 1,0 = offen)",
+                            "value": 1
+                        },
+                        {
+                            "caption": "Benutzerdefiniert",
+                            "value": 2
+                        }
+                    ]
+                },
+                {
+                    "type": "SelectVariable",
+                    "name": "LevelVariable",
+                    "caption": "Positionsvariable zum Fahren (LEVEL, bei HmIP Kanal 4)"
+                },
+                {
+                    "type": "SelectVariable",
+                    "name": "StatusVariable",
+                    "caption": "Rückmeldung Ist-Position (optional, bei HmIP LEVEL Kanal 3)"
+                },
+                {
+                    "type": "SelectVariable",
+                    "name": "StopVariable",
+                    "caption": "Stopp-Variable (optional, sonst STOP der HM-Instanz)"
+                },
+                {
+                    "type": "SelectVariable",
+                    "name": "ActivityVariable",
+                    "caption": "Fahrstatus (optional: DIRECTION bzw. ACTIVITY_STATE)"
+                },
+                {
+                    "type": "SelectVariable",
+                    "name": "UnreachVariable",
+                    "caption": "Erreichbarkeit (optional: UNREACH aus Kanal 0)"
+                },
+                {
+                    "type": "NumberSpinner",
+                    "name": "TravelTime",
+                    "caption": "Fahrzeit ganz auf bis ganz zu",
+                    "suffix": " s",
+                    "minimum": 3,
+                    "maximum": 300
+                },
+                {
+                    "type": "Label",
+                    "caption": "Nur bei Benutzerdefiniert: Rohwert der Positionsvariable bei ganz offen und bei ganz zu."
+                },
+                {
+                    "type": "RowLayout",
+                    "items": [
+                        {
+                            "type": "NumberSpinner",
+                            "name": "RawOpen",
+                            "caption": "Wert bei offen",
+                            "digits": 3
+                        },
+                        {
+                            "type": "NumberSpinner",
+                            "name": "RawClosed",
+                            "caption": "Wert bei zu",
+                            "digits": 3
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "type": "ExpansionPanel",
+            "caption": "Positionen (100 % = offen, 0 % = geschlossen)",
+            "items": [
+                {
+                    "type": "RowLayout",
+                    "items": [
+                        {
+                            "type": "NumberSpinner",
+                            "name": "DayPosition",
+                            "caption": "Tag",
+                            "suffix": " %",
+                            "minimum": 0,
+                            "maximum": 100
+                        },
+                        {
+                            "type": "NumberSpinner",
+                            "name": "NightPosition",
+                            "caption": "Nacht",
+                            "suffix": " %",
+                            "minimum": 0,
+                            "maximum": 100
+                        },
+                        {
+                            "type": "NumberSpinner",
+                            "name": "ShadePosition",
+                            "caption": "Beschattung",
+                            "suffix": " %",
+                            "minimum": 0,
+                            "maximum": 100
+                        },
+                        {
+                            "type": "NumberSpinner",
+                            "name": "HeatPosition",
+                            "caption": "Hitzeschutz",
+                            "suffix": " %",
+                            "minimum": 0,
+                            "maximum": 100
+                        }
+                    ]
+                },
+                {
+                    "type": "RowLayout",
+                    "items": [
+                        {
+                            "type": "NumberSpinner",
+                            "name": "VentPosition",
+                            "caption": "Lüftung",
+                            "suffix": " %",
+                            "minimum": 0,
+                            "maximum": 100
+                        },
+                        {
+                            "type": "NumberSpinner",
+                            "name": "LockoutPosition",
+                            "caption": "Aussperrschutz",
+                            "suffix": " %",
+                            "minimum": 0,
+                            "maximum": 100
+                        },
+                        {
+                            "type": "NumberSpinner",
+                            "name": "StormPosition",
+                            "caption": "Sturm",
+                            "suffix": " %",
+                            "minimum": 0,
+                            "maximum": 100
+                        },
+                        {
+                            "type": "NumberSpinner",
+                            "name": "AbsencePosition",
+                            "caption": "Abwesenheit",
+                            "suffix": " %",
+                            "minimum": 0,
+                            "maximum": 100
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "type": "ExpansionPanel",
+            "caption": "Fenster und Tür",
+            "items": [
+                {
+                    "type": "SelectVariable",
+                    "name": "WindowVariable",
+                    "caption": "Kontakt- oder Drehgriffvariable"
+                },
+                {
+                    "type": "Select",
+                    "name": "WindowType",
+                    "caption": "Kontakttyp",
+                    "options": [
+                        {
+                            "caption": "Kontakt (Wert > 0 = offen)",
+                            "value": 0
+                        },
+                        {
+                            "caption": "Drehgriff (0 = zu, 1 = gekippt, 2 = offen)",
+                            "value": 1
+                        }
+                    ]
+                },
+                {
+                    "type": "Select",
+                    "name": "WindowOpenAction",
+                    "caption": "Bei offen",
+                    "options": [
+                        {
+                            "caption": "Aussperrschutz (nicht tiefer als Aussperrposition)",
+                            "value": 0
+                        },
+                        {
+                            "caption": "Lüftungsposition",
+                            "value": 1
+                        }
+                    ]
+                },
+                {
+                    "type": "Select",
+                    "name": "WindowTiltAction",
+                    "caption": "Bei gekippt",
+                    "options": [
+                        {
+                            "caption": "Lüftungsposition",
+                            "value": 0
+                        },
+                        {
+                            "caption": "nichts",
+                            "value": 1
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "type": "ExpansionPanel",
+            "caption": "Fahrzeiten: Öffnen und Schließen",
+            "items": [
+                {
+                    "type": "Label",
+                    "caption": "Hier legst du für diesen Rollladen fest, wann er morgens öffnet und abends schließt. Der Wochenplan gilt als Zeitfenster (Normal, Homeoffice oder Feiertag)."
+                },
+                {
+                    "type": "RowLayout",
+                    "items": [
+                        {
+                            "type": "Select",
+                            "name": "OpenMode",
+                            "caption": "Öffnen nach",
+                            "options": [
+                                {
+                                    "caption": "wie Zentrale (Wochenplan + Helligkeit/Sonnenhöhe)",
+                                    "value": 0
+                                },
+                                {
+                                    "caption": "nur Wochenplan (Uhrzeit)",
+                                    "value": 1
+                                },
+                                {
+                                    "caption": "Sonnenaufgang ± Versatz",
+                                    "value": 2
+                                },
+                                {
+                                    "caption": "Sonnenaufgang, frühestens laut Wochenplan",
+                                    "value": 3
+                                }
+                            ]
+                        },
+                        {
+                            "type": "NumberSpinner",
+                            "name": "OpenOffset",
+                            "caption": "Versatz zum Sonnenaufgang",
+                            "suffix": " min",
+                            "minimum": -180,
+                            "maximum": 180
+                        },
+                        {
+                            "type": "ValidationTextBox",
+                            "name": "OpenLatest",
+                            "caption": "spätestens um (HH:MM)"
+                        }
+                    ]
+                },
+                {
+                    "type": "RowLayout",
+                    "items": [
+                        {
+                            "type": "Select",
+                            "name": "CloseMode",
+                            "caption": "Schließen nach",
+                            "options": [
+                                {
+                                    "caption": "wie Zentrale (Wochenplan + Helligkeit/Sonnenhöhe)",
+                                    "value": 0
+                                },
+                                {
+                                    "caption": "nur Wochenplan (Uhrzeit)",
+                                    "value": 1
+                                },
+                                {
+                                    "caption": "Sonnenuntergang ± Versatz",
+                                    "value": 2
+                                },
+                                {
+                                    "caption": "Sonnenuntergang, spätestens laut Wochenplan",
+                                    "value": 3
+                                }
+                            ]
+                        },
+                        {
+                            "type": "NumberSpinner",
+                            "name": "CloseOffset",
+                            "caption": "Versatz zum Sonnenuntergang",
+                            "suffix": " min",
+                            "minimum": -180,
+                            "maximum": 180
+                        },
+                        {
+                            "type": "ValidationTextBox",
+                            "name": "CloseEarliest",
+                            "caption": "frühestens um (HH:MM)"
+                        }
+                    ]
+                },
+                {
+                    "type": "CheckBox",
+                    "name": "SeasonSwitch",
+                    "caption": "Sommer und Winter unterscheiden (oben = Sommer)"
+                },
+                {
+                    "type": "RowLayout",
+                    "items": [
+                        {
+                            "type": "ValidationTextBox",
+                            "name": "SummerFrom",
+                            "caption": "Sommer von (TT.MM.)"
+                        },
+                        {
+                            "type": "ValidationTextBox",
+                            "name": "SummerTo",
+                            "caption": "Sommer bis (TT.MM.)"
+                        },
+                        {
+                            "type": "Select",
+                            "name": "OpenModeWinter",
+                            "caption": "Winter: Öffnen nach",
+                            "options": [
+                                {
+                                    "caption": "wie Zentrale (Wochenplan + Helligkeit/Sonnenhöhe)",
+                                    "value": 0
+                                },
+                                {
+                                    "caption": "nur Wochenplan (Uhrzeit)",
+                                    "value": 1
+                                },
+                                {
+                                    "caption": "Sonnenaufgang ± Versatz",
+                                    "value": 2
+                                },
+                                {
+                                    "caption": "Sonnenaufgang, frühestens laut Wochenplan",
+                                    "value": 3
+                                }
+                            ]
+                        },
+                        {
+                            "type": "Select",
+                            "name": "CloseModeWinter",
+                            "caption": "Winter: Schließen nach",
+                            "options": [
+                                {
+                                    "caption": "wie Zentrale (Wochenplan + Helligkeit/Sonnenhöhe)",
+                                    "value": 0
+                                },
+                                {
+                                    "caption": "nur Wochenplan (Uhrzeit)",
+                                    "value": 1
+                                },
+                                {
+                                    "caption": "Sonnenuntergang ± Versatz",
+                                    "value": 2
+                                },
+                                {
+                                    "caption": "Sonnenuntergang, spätestens laut Wochenplan",
+                                    "value": 3
+                                }
+                            ]
+                        }
+                    ]
+                },
+                {
+                    "type": "CheckBox",
+                    "name": "OwnPlan",
+                    "caption": "Eigene Wochenpläne für diesen Rollladen (legt Normal, Homeoffice und Feiertag unter dieser Instanz an)"
+                },
+                {
+                    "type": "NumberSpinner",
+                    "name": "WeekendOffset",
+                    "caption": "Am Wochenende und Feiertag später öffnen um",
+                    "suffix": " min",
+                    "minimum": 0,
+                    "maximum": 300
+                }
+            ]
+        },
+        {
+            "type": "ExpansionPanel",
+            "caption": "Beschattung",
+            "items": [
+                {
+                    "type": "Label",
+                    "caption": "Bereich, in dem die Sonne auf dieses Fenster scheint (Azimut 90° = Ost, 180° = Süd, 270° = West)."
+                },
+                {
+                    "type": "RowLayout",
+                    "items": [
+                        {
+                            "type": "NumberSpinner",
+                            "name": "AzimuthFrom",
+                            "caption": "Azimut von",
+                            "suffix": " °",
+                            "digits": 0
+                        },
+                        {
+                            "type": "NumberSpinner",
+                            "name": "AzimuthTo",
+                            "caption": "Azimut bis",
+                            "suffix": " °",
+                            "digits": 0
+                        },
+                        {
+                            "type": "NumberSpinner",
+                            "name": "ElevationMin",
+                            "caption": "Sonnenhöhe min",
+                            "suffix": " °",
+                            "digits": 0
+                        },
+                        {
+                            "type": "NumberSpinner",
+                            "name": "ElevationMax",
+                            "caption": "Sonnenhöhe max",
+                            "suffix": " °",
+                            "digits": 0
+                        }
+                    ]
+                },
+                {
+                    "type": "SelectVariable",
+                    "name": "BrightnessVariable",
+                    "caption": "Eigener Helligkeitssensor (optional, sonst der Zentrale)"
+                }
+            ]
+        },
+        {
+            "type": "ExpansionPanel",
+            "caption": "Schutz, Handbetrieb und Meldungen",
+            "items": [
+                {
+                    "type": "NumberSpinner",
+                    "name": "ManualLock",
+                    "caption": "Sperrzeit nach Handbedienung (0 = bis Tag/Nacht-Wechsel)",
+                    "suffix": " min",
+                    "minimum": 0,
+                    "maximum": 1440
+                },
+                {
+                    "type": "CheckBox",
+                    "name": "ManualDetect",
+                    "caption": "Handbedienung am Wandtaster erkennen"
+                },
+                {
+                    "type": "CheckBox",
+                    "name": "StormProtection",
+                    "caption": "Sturmschutz"
+                },
+                {
+                    "type": "CheckBox",
+                    "name": "SummerVent",
+                    "caption": "Am Sommerlüften teilnehmen (nachts Lüftungsposition)"
+                },
+                {
+                    "type": "NumberSpinner",
+                    "name": "StaggerOrder",
+                    "caption": "Reihenfolge beim gestaffelten Fahren",
+                    "minimum": 1,
+                    "maximum": 99
+                },
+                {
+                    "type": "CheckBox",
+                    "name": "NotifyEnabled",
+                    "caption": "Push-Meldungen für diesen Rollladen"
+                }
+            ]
+        }
+    ],
+    "actions": [
+        {
+            "type": "RowLayout",
+            "items": [
+                {
+                    "type": "Button",
+                    "caption": "Auf",
+                    "onClick": "ROL_Up($id);"
+                },
+                {
+                    "type": "Button",
+                    "caption": "Stopp",
+                    "onClick": "ROL_Stop($id);"
+                },
+                {
+                    "type": "Button",
+                    "caption": "Ab",
+                    "onClick": "ROL_Down($id);"
+                },
+                {
+                    "type": "Button",
+                    "caption": "Lüften",
+                    "onClick": "ROL_Ventilate($id);"
+                },
+                {
+                    "type": "Button",
+                    "caption": "Jetzt auswerten",
+                    "onClick": "ROL_Evaluate($id);"
+                },
+                {
+                    "type": "Button",
+                    "caption": "Handbetrieb aufheben",
+                    "onClick": "ROL_ClearManual($id);"
+                }
+            ]
+        }
+    ],
+    "status": [
+        {
+            "code": 102,
+            "icon": "active",
+            "caption": "Rollladen ist aktiv"
+        },
+        {
+            "code": 201,
+            "icon": "error",
+            "caption": "Bitte Positionsvariable (LEVEL) auswählen"
+        },
+        {
+            "code": 202,
+            "icon": "error",
+            "caption": "Bitte Rollladen-Zentrale auswählen"
+        }
+    ]
+}

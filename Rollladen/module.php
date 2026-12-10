@@ -1,0 +1,1058 @@
+<?php
+
+declare(strict_types=1);
+
+require_once __DIR__ . '/../libs/RollladenHelper.php';
+
+/**
+ * Rollladen (HomeMatic / HomeMatic IP)
+ *
+ * Eine Instanz pro Rollladen. Wertet die Prioritätenlogik aus, steuert den Aktor
+ * und bietet ein Bedienfeld als Kachel. Positionen: 100 % = offen, 0 % = geschlossen.
+ */
+class Rollladen extends IPSModule
+{
+    use RollladenHelper;
+
+    public function Create()
+    {
+        parent::Create();
+
+        $this->RegisterPropertyInteger('ControllerID', 0);
+
+        // Gerät
+        $this->RegisterPropertyInteger('DeviceType', 1);
+        $this->RegisterPropertyInteger('LevelVariable', 0);
+        $this->RegisterPropertyInteger('StatusVariable', 0);
+        $this->RegisterPropertyInteger('StopVariable', 0);
+        $this->RegisterPropertyInteger('ActivityVariable', 0);
+        $this->RegisterPropertyInteger('UnreachVariable', 0);
+        $this->RegisterPropertyFloat('RawOpen', 1.0);
+        $this->RegisterPropertyFloat('RawClosed', 0.0);
+        $this->RegisterPropertyInteger('TravelTime', 25);
+
+        // Positionen (100 = offen)
+        $this->RegisterPropertyInteger('DayPosition', 100);
+        $this->RegisterPropertyInteger('NightPosition', 0);
+        $this->RegisterPropertyInteger('ShadePosition', 60);
+        $this->RegisterPropertyInteger('HeatPosition', 30);
+        $this->RegisterPropertyInteger('VentPosition', 20);
+        $this->RegisterPropertyInteger('LockoutPosition', 100);
+        $this->RegisterPropertyInteger('StormPosition', 0);
+        $this->RegisterPropertyInteger('AbsencePosition', 0);
+
+        // Fenster / Tür
+        $this->RegisterPropertyInteger('WindowVariable', 0);
+        $this->RegisterPropertyInteger('WindowType', 1);
+        $this->RegisterPropertyInteger('WindowOpenAction', 0);
+        $this->RegisterPropertyInteger('WindowTiltAction', 0);
+
+        // Beschattung
+        $this->RegisterPropertyFloat('AzimuthFrom', 90);
+        $this->RegisterPropertyFloat('AzimuthTo', 270);
+        $this->RegisterPropertyFloat('ElevationMin', 5);
+        $this->RegisterPropertyFloat('ElevationMax', 90);
+        $this->RegisterPropertyInteger('BrightnessVariable', 0);
+
+        // Fahrzeiten
+        $this->RegisterPropertyBoolean('OwnPlan', false);
+        $this->RegisterPropertyInteger('OpenMode', 0);
+        $this->RegisterPropertyInteger('CloseMode', 0);
+        $this->RegisterPropertyInteger('OpenOffset', 0);
+        $this->RegisterPropertyInteger('CloseOffset', 0);
+        $this->RegisterPropertyString('OpenLatest', '09:00');
+        $this->RegisterPropertyString('CloseEarliest', '17:00');
+        $this->RegisterPropertyBoolean('SeasonSwitch', false);
+        $this->RegisterPropertyString('SummerFrom', '01.04.');
+        $this->RegisterPropertyString('SummerTo', '30.09.');
+        $this->RegisterPropertyInteger('OpenModeWinter', 0);
+        $this->RegisterPropertyInteger('CloseModeWinter', 1);
+
+        // Zeiten, Schutz
+        $this->RegisterPropertyInteger('WeekendOffset', 0);
+        $this->RegisterPropertyInteger('ManualLock', 120);
+        $this->RegisterPropertyBoolean('ManualDetect', true);
+        $this->RegisterPropertyBoolean('StormProtection', true);
+        $this->RegisterPropertyBoolean('SummerVent', false);
+        $this->RegisterPropertyInteger('StaggerOrder', 1);
+        $this->RegisterPropertyBoolean('NotifyEnabled', true);
+
+        // Laufzeit
+        $this->RegisterAttributeInteger('LastTarget', -1);
+        $this->RegisterAttributeString('LastReason', '');
+        $this->RegisterAttributeInteger('CommandTime', 0);
+        $this->RegisterAttributeInteger('CommandTarget', -1);
+        $this->RegisterAttributeInteger('CommandDuration', 0);
+        $this->RegisterAttributeInteger('ManualUntil', 0);
+        $this->RegisterAttributeInteger('ManualPhase', 0);
+        $this->RegisterAttributeString('Shade', '{"active":false,"since":0}');
+        $this->RegisterAttributeString('Pending', '');
+        $this->RegisterAttributeBoolean('Error', false);
+        $this->RegisterAttributeBoolean('LockoutActive', false);
+        $this->RegisterAttributeInteger('OwnPhase', 1);
+        $this->RegisterAttributeInteger('LastDay', -1);
+
+        $this->RegisterTimer('MoveCheck', 0, 'ROL_MoveCheck($_IPS[\'TARGET\']);');
+        $this->RegisterTimer('Pending', 0, 'ROL_RunPending($_IPS[\'TARGET\']);');
+
+        if (method_exists($this, 'SetVisualizationType')) {
+            $this->SetVisualizationType(1);
+        }
+    }
+
+    public function ApplyChanges()
+    {
+        parent::ApplyChanges();
+
+        $this->RegisterAllProfiles();
+
+        $this->RegisterVariableInteger('Position', 'Position', 'ROL.Position', 10);
+        $this->RegisterVariableInteger('Steuerung', 'Steuerung', 'ROL.Control', 20);
+        $this->RegisterVariableBoolean('Automatik', 'Automatik aktiv', '~Switch', 30);
+        $this->RegisterVariableBoolean('AbwesenheitSchliessen', 'Bei Abwesenheit schließen', '~Switch', 40);
+        $this->RegisterVariableBoolean('AlarmScharfSchliessen', 'Bei Alarm scharf schließen', '~Switch', 50);
+        $this->RegisterVariableBoolean('Beschattung', 'Beschattung', '~Switch', 60);
+        $this->RegisterVariableBoolean('HomeofficePlan', 'Homeoffice-Plan nutzen', '~Switch', 70);
+        $this->RegisterVariableBoolean('Handbetrieb', 'Handbetrieb (Sperrzeit)', '~Switch', 80);
+        $this->RegisterVariableInteger('Fahrstatus', 'Fahrstatus', 'ROL.Motion', 90);
+        $this->RegisterVariableString('Status', 'Status', '', 100);
+        $this->RegisterVariableString('Zeiten', 'Fahrzeiten heute', '', 110);
+
+        foreach (['Position', 'Steuerung', 'Automatik', 'AbwesenheitSchliessen', 'AlarmScharfSchliessen', 'Beschattung', 'HomeofficePlan', 'Handbetrieb'] as $ident) {
+            $this->EnableAction($ident);
+        }
+
+        if ($this->ReadAttributeString('LastReason') === '' && $this->ReadAttributeInteger('LastTarget') === -1 && !$this->GetValue('Automatik')) {
+            // Erstes Anlegen: sinnvolle Vorgaben
+            foreach (['Automatik', 'AbwesenheitSchliessen', 'AlarmScharfSchliessen', 'Beschattung', 'HomeofficePlan'] as $ident) {
+                $this->SetValue($ident, true);
+            }
+            $this->WriteAttributeString('LastReason', 'neu');
+        }
+
+        foreach ($this->GetMessageList() as $senderID => $messages) {
+            foreach ($messages as $message) {
+                $this->UnregisterMessage($senderID, $message);
+            }
+        }
+        $this->RegisterMessage(0, IPS_KERNELSTARTED);
+        foreach (['LevelVariable', 'StatusVariable', 'ActivityVariable', 'WindowVariable', 'UnreachVariable'] as $prop) {
+            $id = $this->ReadPropertyInteger($prop);
+            if ($this->VarOk($id)) {
+                $this->RegisterMessage($id, VM_UPDATE);
+            }
+        }
+
+        if (IPS_GetKernelRunlevel() !== KR_READY) {
+            return;
+        }
+
+        if ($this->ReadPropertyBoolean('OwnPlan')) {
+            $this->CreatePlans($this->InstanceID, 'ROL_Evaluate(' . $this->InstanceID . ');', 200);
+        }
+
+        if (!$this->VarOk($this->ReadPropertyInteger('LevelVariable'))) {
+            $this->SetStatus(201);
+        } elseif (!$this->ControllerOk()) {
+            $this->SetStatus(202);
+        } else {
+            $this->SetStatus(102);
+        }
+
+        $pos = $this->CurrentPosition();
+        if ($pos !== null) {
+            $this->SetValue('Position', $pos);
+        }
+        $this->WriteAttributeInteger('LastTarget', -1);
+        $this->Evaluate();
+    }
+
+    public function MessageSink($TimeStamp, $SenderID, $Message, $Data)
+    {
+        if ($Message === IPS_KERNELSTARTED) {
+            $this->ApplyChanges();
+            return;
+        }
+        if ($Message !== VM_UPDATE) {
+            return;
+        }
+        $feedback = $this->FeedbackVariable();
+        if ($SenderID === $feedback) {
+            $this->OnPositionFeedback();
+        }
+        if ($SenderID === $this->ReadPropertyInteger('ActivityVariable')) {
+            $a = (int) $this->ReadNumber($SenderID);
+            $this->SetValue('Fahrstatus', in_array($a, [1, 2], true) ? $a : 0);
+            $this->NotifyChange();
+        }
+        if ($SenderID === $this->ReadPropertyInteger('WindowVariable')) {
+            $this->WriteAttributeInteger('LastTarget', -1);
+            $this->Evaluate();
+        }
+        if ($SenderID === $this->ReadPropertyInteger('UnreachVariable') && $this->ReadFlag($SenderID) === true) {
+            $this->ReportError('Aktor nicht erreichbar', 'UNREACH');
+        }
+    }
+
+    public function RequestAction($Ident, $Value)
+    {
+        switch ($Ident) {
+            case 'Position':
+                $this->ManualMove((int) $Value, 'Bedienung', 'Visualisierung');
+                return;
+            case 'Steuerung':
+                $this->SetValue('Steuerung', (int) $Value);
+                $this->VisuCommand(['up', 'stop', 'down', 'vent'][(int) $Value] ?? '', 0);
+                return;
+            case 'Automatik':
+            case 'AbwesenheitSchliessen':
+            case 'AlarmScharfSchliessen':
+            case 'Beschattung':
+            case 'HomeofficePlan':
+                $this->SetValue($Ident, (bool) $Value);
+                $this->WriteAttributeInteger('LastTarget', -1);
+                $this->Evaluate();
+                return;
+            case 'Handbetrieb':
+                if (!$Value) {
+                    $this->ClearManual();
+                }
+                return;
+            case 'Visu':
+                $cmd = json_decode((string) $Value, true);
+                if (is_array($cmd)) {
+                    $this->VisuCommand((string) ($cmd['cmd'] ?? ''), (int) ($cmd['value'] ?? 0));
+                }
+                return;
+            case 'VisuReady':
+                $this->PushVisu($this->VisuData(true));
+                return;
+        }
+        throw new Exception('Ungültiger Ident: ' . $Ident);
+    }
+
+    // ------------------------------------------------------------------
+    // Öffentliche Funktionen
+    // ------------------------------------------------------------------
+
+    public function MoveTo(int $Position)
+    {
+        $this->ManualMove($Position, 'Bedienung', 'Skript');
+    }
+
+    public function Up()
+    {
+        $this->ManualMove(100, 'Bedienung', 'Skript');
+    }
+
+    public function Down()
+    {
+        $this->ManualMove(0, 'Bedienung', 'Skript');
+    }
+
+    public function Ventilate()
+    {
+        $this->ManualMove($this->ReadPropertyInteger('VentPosition'), 'Lüften', 'Skript');
+    }
+
+    public function Stop()
+    {
+        $this->StopMotor('Skript');
+    }
+
+    /** Hebt die Sperrzeit nach Handbedienung auf. */
+    public function ClearManual()
+    {
+        $this->WriteAttributeInteger('ManualUntil', 0);
+        $this->SetValue('Handbetrieb', false);
+        $this->WriteAttributeInteger('LastTarget', -1);
+        $this->Log('Sperrzeit aufgehoben', 'Handbetrieb', 'Bedienung', 'erreicht', 'Fahrten');
+        $this->Evaluate();
+    }
+
+    /** Befehl aus Kachel oder Steuerungsvariable: up, stop, down, vent, pos, toggle:<Ident>. */
+    public function VisuCommand(string $Cmd, int $Value)
+    {
+        switch ($Cmd) {
+            case 'up':
+                $this->ManualMove(100, 'Bedienung', 'Visualisierung');
+                break;
+            case 'down':
+                $this->ManualMove(0, 'Bedienung', 'Visualisierung');
+                break;
+            case 'vent':
+                $this->ManualMove($this->ReadPropertyInteger('VentPosition'), 'Lüften', 'Visualisierung');
+                break;
+            case 'stop':
+                $this->StopMotor('Visualisierung');
+                break;
+            case 'pos':
+                $this->ManualMove(max(0, min(100, $Value)), 'Bedienung', 'Visualisierung');
+                break;
+            case 'clearManual':
+                $this->ClearManual();
+                break;
+            default:
+                if (strpos($Cmd, 'toggle:') === 0) {
+                    $ident = substr($Cmd, 7);
+                    if (in_array($ident, ['Automatik', 'AbwesenheitSchliessen', 'AlarmScharfSchliessen', 'Beschattung', 'HomeofficePlan'], true)) {
+                        $this->RequestAction($ident, !$this->GetValue($ident));
+                    }
+                }
+        }
+    }
+
+    /** Zentralbefehl: up, down, stop, vent. */
+    public function CentralCommand(string $Cmd)
+    {
+        if ($Cmd === 'stop') {
+            $this->ClearPending();
+            $this->StopMotor('Zentralbefehl');
+            return;
+        }
+        $target = ['up' => 100, 'down' => 0, 'vent' => $this->ReadPropertyInteger('VentPosition')][$Cmd] ?? null;
+        if ($target === null) {
+            return;
+        }
+        $reason = ['up' => 'Alle auf', 'down' => 'Alle ab', 'vent' => 'Alle lüften'][$Cmd];
+        // Aussperrschutz gilt auch für Zentralbefehle
+        if ($this->WindowState() === 2 && $this->ReadPropertyInteger('WindowOpenAction') === 0 && $target < $this->ReadPropertyInteger('LockoutPosition')) {
+            $target = $this->ReadPropertyInteger('LockoutPosition');
+            $reason = 'Aussperrschutz';
+        }
+        $this->StartManual();
+        $this->WriteAttributeInteger('LastTarget', $target);
+        $this->WriteAttributeString('LastReason', $reason);
+        $state = $this->ControllerState();
+        $delay = ($state !== null ? (int) $state['stagger'] : 0) * max(0, $this->ReadPropertyInteger('StaggerOrder') - 1);
+        $this->Schedule($target, $reason, 'Zentralbefehl', $delay);
+    }
+
+    /** Prioritätenlogik auswerten (wird von der Zentrale jede Minute aufgerufen). */
+    public function Evaluate()
+    {
+        if (IPS_GetKernelRunlevel() !== KR_READY) {
+            return;
+        }
+        $state = $this->ControllerState();
+        if ($state === null) {
+            $this->SetStatusText($this->ControllerOk() ? 'Warte auf Zentrale' : 'Keine Zentrale zugeordnet');
+            return;
+        }
+
+        $dayInfo = $this->DayFor($state);
+        $last = $this->ReadAttributeInteger('LastDay');
+        if ($last !== -1 && $last !== (int) $dayInfo[0]) {
+            $this->WriteAttributeInteger('OwnPhase', $this->ReadAttributeInteger('OwnPhase') + 1);
+        }
+        $this->WriteAttributeInteger('LastDay', (int) $dayInfo[0]);
+        if ($this->GetValue('Zeiten') !== $dayInfo[2]) {
+            $this->SetValue('Zeiten', $dayInfo[2]);
+        }
+
+        $this->CheckManualExpiry();
+        [$target, $reason, $safety] = $this->Decide($state, $dayInfo);
+
+        $pos = $this->CurrentPosition();
+        if ($target === null) {
+            $this->SetStatusText($reason);
+            return;
+        }
+
+        $lastTarget = $this->ReadAttributeInteger('LastTarget');
+        $lastReason = $this->ReadAttributeString('LastReason');
+        if ($target === $lastTarget) {
+            if ($reason !== $lastReason) {
+                $this->WriteAttributeString('LastReason', $reason);
+            }
+            $this->SetStatusText($reason);
+            return;
+        }
+        if (!$safety && !empty($state['dutyHigh'])) {
+            $this->SetStatusText($reason . ' (zurückgestellt: Duty Cycle hoch)');
+            return;
+        }
+
+        $this->WriteAttributeInteger('LastTarget', $target);
+        $this->WriteAttributeString('LastReason', $reason);
+
+        if ($reason === 'Aussperrschutz' && !$this->ReadAttributeBoolean('LockoutActive')) {
+            $this->WriteAttributeBoolean('LockoutActive', true);
+            $this->Notify('lockout', 'Aussperrschutz', IPS_GetName($this->InstanceID) . ': Tür/Fenster offen, Rollladen bleibt oben.');
+        } elseif ($reason !== 'Aussperrschutz') {
+            $this->WriteAttributeBoolean('LockoutActive', false);
+        }
+
+        if ($pos !== null && abs($pos - $target) <= 1) {
+            $this->SetStatusText($reason);
+            $this->NotifyChange();
+            return;
+        }
+        $delay = $safety ? 0 : (int) $state['stagger'] * max(0, $this->ReadPropertyInteger('StaggerOrder') - 1);
+        $this->Schedule($target, $reason, 'Automatik', $delay);
+    }
+
+    /** Timer: verzögerte (gestaffelte) Fahrt ausführen. */
+    public function RunPending()
+    {
+        $this->SetTimerInterval('Pending', 0);
+        $p = json_decode($this->ReadAttributeString('Pending'), true);
+        $this->WriteAttributeString('Pending', '');
+        if (is_array($p)) {
+            $this->Drive((int) $p['target'], (string) $p['reason'], (string) $p['source']);
+        }
+    }
+
+    /** Timer: nach der Fahrzeit prüfen, ob die Position erreicht wurde. */
+    public function MoveCheck()
+    {
+        $this->SetTimerInterval('MoveCheck', 0);
+        if (!$this->VarOk($this->ReadPropertyInteger('ActivityVariable'))) {
+            $this->SetValue('Fahrstatus', 0);
+        }
+        $target = $this->ReadAttributeInteger('CommandTarget');
+        $pos = $this->CurrentPosition();
+        if ($target >= 0 && $pos !== null && abs($pos - $target) > 4) {
+            $this->ReportError('Position nicht erreicht (' . $pos . ' % statt ' . $target . ' %)', 'Fahrüberwachung');
+        } elseif ($this->ReadAttributeBoolean('Error')) {
+            $this->WriteAttributeBoolean('Error', false);
+        }
+        $this->WriteAttributeInteger('CommandTarget', -1);
+        $this->NotifyChange();
+    }
+
+    /** Daten für Kachel (eigene und Hausübersicht) als JSON. */
+    public function GetVisuData(): string
+    {
+        return json_encode($this->VisuData(false));
+    }
+
+    public function GetConfigurationForm()
+    {
+        return file_get_contents(__DIR__ . '/form.json');
+    }
+
+    public function GetVisualizationTile()
+    {
+        $html = file_get_contents(__DIR__ . '/module.html');
+        return $html . '<script>handleMessage(' . json_encode(json_encode($this->VisuData(true))) . ');</script>';
+    }
+
+    // ------------------------------------------------------------------
+    // Entscheidung
+    // ------------------------------------------------------------------
+
+    /** @return array [?int Ziel, string Grund, bool Sicherheitsfahrt] */
+    private function Decide(array $s, array $dayInfo): array
+    {
+        $window = $this->WindowState();
+        $openAction = $this->ReadPropertyInteger('WindowOpenAction');
+        $lockout = $window === 2 && $openAction === 0;
+
+        if (!empty($s['alarm'])) {
+            return [100, 'Alarm ausgelöst', true];
+        }
+        if (!$this->GetValue('Automatik')) {
+            return [null, 'Automatik inaktiv', false];
+        }
+        if (empty($s['auto'])) {
+            return [null, 'Automatik zentral aus', false];
+        }
+        if (!empty($s['frost'])) {
+            return [null, 'Frostschutz: keine Fahrt', false];
+        }
+
+        $target = null;
+        $reason = '';
+        $safety = false;
+        $noVent = false;
+
+        if (!empty($s['storm']) && $this->ReadPropertyBoolean('StormProtection')) {
+            $target = $this->ReadPropertyInteger('StormPosition');
+            $reason = 'Sturm';
+            $safety = true;
+            $noVent = true;
+        } elseif ($this->ManualActive()) {
+            $reason = $this->ManualText();
+            // Aussperrschutz gilt auch im Handbetrieb, wenn der Rollladen zu tief steht
+            $pos = $this->CurrentPosition();
+            $lockPos = $this->ReadPropertyInteger('LockoutPosition');
+            if ($lockout && $pos !== null && $pos < $lockPos) {
+                return [$lockPos, 'Aussperrschutz', true];
+            }
+            return [null, $reason, false];
+        } elseif (!empty($s['absent']) && $this->GetValue('AbwesenheitSchliessen')) {
+            $target = $this->ReadPropertyInteger('AbsencePosition');
+            $reason = 'Abwesenheit';
+            $noVent = true;
+        } elseif (!empty($s['armed']) && $this->GetValue('AlarmScharfSchliessen')) {
+            $target = 0;
+            $reason = 'Alarmanlage scharf';
+            $noVent = true;
+        } else {
+            [$day, $label] = $dayInfo;
+
+            if (!$day) {
+                $target = $this->ReadPropertyInteger('NightPosition');
+                $reason = 'Nacht (' . $label . ')';
+                if (!empty($s['summerVent']) && $this->ReadPropertyBoolean('SummerVent')) {
+                    $target = max($target, $this->ReadPropertyInteger('VentPosition'));
+                    $reason = 'Nacht, Sommerlüften';
+                }
+            } else {
+                $shade = $this->ShadeState($s);
+                if ($shade === 'heat') {
+                    $target = $this->ReadPropertyInteger('HeatPosition');
+                    $reason = 'Hitzeschutz';
+                } elseif ($shade === 'shade') {
+                    $target = $this->ReadPropertyInteger('ShadePosition');
+                    $reason = 'Beschattung';
+                } else {
+                    $target = $this->ReadPropertyInteger('DayPosition');
+                    $reason = 'Tag (' . $label . ')';
+                }
+            }
+        }
+
+        // Begrenzung Lüften: nicht tiefer als Lüftungsposition
+        $vent = ($window === 1 && $this->ReadPropertyInteger('WindowTiltAction') === 0) || ($window === 2 && $openAction === 1);
+        if ($vent && !$noVent) {
+            $vp = $this->ReadPropertyInteger('VentPosition');
+            if ($target < $vp) {
+                $target = $vp;
+                $reason = 'Lüften (Fenster ' . ($window === 1 ? 'gekippt' : 'offen') . ')';
+            }
+        }
+        // Begrenzung Aussperrschutz: immer zuletzt
+        if ($lockout) {
+            $lp = $this->ReadPropertyInteger('LockoutPosition');
+            if ($target < $lp) {
+                $target = $lp;
+                $reason = 'Aussperrschutz';
+                $safety = true;
+            }
+        }
+        return [$target, $reason, $safety];
+    }
+
+    /** Beschattung mit Verzögerung: '' | 'shade' | 'heat'. */
+    private function ShadeState(array $s): string
+    {
+        $st = json_decode($this->ReadAttributeString('Shade'), true) ?: ['active' => false, 'since' => 0, 'heat' => false];
+        $az = $s['azimuth'];
+        $el = $s['elevation'];
+        $inSun = false;
+        if ($az !== null && $el !== null) {
+            $from = $this->ReadPropertyFloat('AzimuthFrom');
+            $to = $this->ReadPropertyFloat('AzimuthTo');
+            $inAz = $from <= $to ? ($az >= $from && $az <= $to) : ($az >= $from || $az <= $to);
+            $inSun = $inAz && $el >= $this->ReadPropertyFloat('ElevationMin') && $el <= $this->ReadPropertyFloat('ElevationMax');
+        }
+        $lux = $this->ReadNumber($this->ReadPropertyInteger('BrightnessVariable'));
+        if ($lux === null) {
+            $lux = $s['brightness'];
+        }
+        $active = (bool) $st['active'];
+        $bright = $lux === null ? true : ($lux >= ($active ? $s['shadeLuxOff'] : $s['shadeLuxOn']));
+        $heat = !empty($s['heat']) && $inSun && ($lux === null || $lux >= $s['shadeLuxOff']);
+        $want = !empty($s['shadeEnabled']) && $this->GetValue('Beschattung') && $inSun && ($bright || $heat);
+
+        $now = time();
+        if ($want !== $active) {
+            if (empty($st['since'])) {
+                $st['since'] = $now;
+            }
+            $delay = ($want ? (int) $s['shadeDelayOn'] : (int) $s['shadeDelayOff']) * 60;
+            if ($now - $st['since'] >= $delay) {
+                $active = $want;
+                $st['since'] = 0;
+            }
+        } else {
+            $st['since'] = 0;
+        }
+        $st['active'] = $active;
+        $this->WriteAttributeString('Shade', json_encode($st));
+        if (!$active) {
+            return '';
+        }
+        return $heat ? 'heat' : 'shade';
+    }
+
+    // ------------------------------------------------------------------
+    // Tag/Nacht dieses Rollladens
+    // ------------------------------------------------------------------
+
+    private const MODE_NAMES = ['Zentrale', 'Wochenplan', 'Sonne', 'Sonne + Wochenplan'];
+
+    /** Aktive Modi [Öffnen, Schließen], je nach Sommer/Winter. */
+    private function Modes(): array
+    {
+        if ($this->ReadPropertyBoolean('SeasonSwitch') && !$this->IsSummer(time())) {
+            return [$this->ReadPropertyInteger('OpenModeWinter'), $this->ReadPropertyInteger('CloseModeWinter'), 'Winter'];
+        }
+        return [$this->ReadPropertyInteger('OpenMode'), $this->ReadPropertyInteger('CloseMode'), $this->ReadPropertyBoolean('SeasonSwitch') ? 'Sommer' : ''];
+    }
+
+    private function IsSummer(int $ts): bool
+    {
+        $md = function (string $s): ?string {
+            return preg_match('/^(\d{1,2})\.(\d{1,2})\.?$/', trim($s), $m) ? sprintf('%02d-%02d', (int) $m[2], (int) $m[1]) : null;
+        };
+        $from = $md($this->ReadPropertyString('SummerFrom'));
+        $to = $md($this->ReadPropertyString('SummerTo'));
+        if ($from === null || $to === null) {
+            return true;
+        }
+        $today = date('m-d', $ts);
+        return $from <= $to ? ($today >= $from && $today <= $to) : ($today >= $from || $today <= $to);
+    }
+
+    /** Planphase (true = Tag) zum Zeitpunkt: eigener oder zentraler Wochenplan. */
+    private function PlanPhase(string $plan, int $ts): bool
+    {
+        if ($this->ReadPropertyBoolean('OwnPlan')) {
+            $eid = $this->PlanEvent($this->InstanceID, $plan);
+            if ($eid !== false) {
+                return $this->SchedulePhase($eid, $ts);
+            }
+        }
+        return ROLZ_GetPlanPhaseAt($this->ReadPropertyInteger('ControllerID'), $plan, $ts);
+    }
+
+    /** Heutige Planzeiten [Beginn Tag, Beginn Nacht]. */
+    private function PlanTimesToday(string $plan, int $ts): array
+    {
+        if ($this->ReadPropertyBoolean('OwnPlan')) {
+            $eid = $this->PlanEvent($this->InstanceID, $plan);
+            if ($eid !== false) {
+                return $this->PlanTimes($eid, $ts);
+            }
+        }
+        $t = json_decode(ROLZ_GetPlanTimes($this->ReadPropertyInteger('ControllerID'), $plan, $ts), true);
+        return is_array($t) ? $t : [null, null];
+    }
+
+    /** @return array [bool Tag, string Grundtext, string Fahrzeiten-Text] */
+    private function DayFor(array $s, ?int $now = null): array
+    {
+        $now = $now ?? time();
+        $holiday = !empty($s['holiday']);
+        $useHO = !$holiday && !empty($s['homeoffice']) && $this->GetValue('HomeofficePlan');
+        $plan = $holiday ? 'Feiertag' : ($useHO ? 'Homeoffice' : 'Normal');
+        $own = $this->ReadPropertyBoolean('OwnPlan');
+        $planLabel = ($own ? 'eigener Plan ' : 'Plan ') . $plan;
+        $wo = !empty($s['weekendLike']) ? max(0, $this->ReadPropertyInteger('WeekendOffset')) * 60 : 0;
+        [$openMode, $closeMode, $season] = $this->Modes();
+
+        // Modus 0: wie Zentrale (Wochenplan + Helligkeit/Sonnenhöhe)
+        if ($own) {
+            $centralDay = !empty($s['sensorDay']) && $this->PlanPhase($plan, $now - $wo);
+        } else {
+            $centralDay = ($useHO || $holiday) ? !empty($s['dayActive']) : !empty($s['dayNormal']);
+            if ($centralDay && $wo > 0) {
+                $centralDay = $this->PlanPhase($plan, $now - $wo);
+            }
+        }
+
+        [$dayStart, $nightStart] = $this->PlanTimesToday($plan, $now);
+        $rise = $s['sunrise'] ?? null;
+        $set = $s['sunset'] ?? null;
+        $noon = $s['solarNoon'] ?? mktime(13, 0, 0);
+
+        $openTime = null;
+        switch ($openMode) {
+            case 1:
+                $openTime = $dayStart;
+                break;
+            case 2:
+                $openTime = $rise !== null ? $rise + $this->ReadPropertyInteger('OpenOffset') * 60 : $dayStart;
+                break;
+            case 3:
+                $sun = $rise !== null ? $rise + $this->ReadPropertyInteger('OpenOffset') * 60 : null;
+                $openTime = $dayStart === null ? null : max($dayStart, $sun ?? $dayStart);
+                $latest = $this->TimeToday($this->ReadPropertyString('OpenLatest'), $now);
+                if ($openTime !== null && $latest !== null && $openTime > $latest && $latest >= $dayStart) {
+                    $openTime = $latest;
+                }
+                break;
+        }
+        if ($openTime !== null && $openMode !== 0) {
+            $openTime += $wo;
+        }
+
+        $closeTime = null;
+        switch ($closeMode) {
+            case 1:
+                $closeTime = $nightStart;
+                break;
+            case 2:
+                $closeTime = $set !== null ? $set + $this->ReadPropertyInteger('CloseOffset') * 60 : $nightStart;
+                break;
+            case 3:
+                $sun = $set !== null ? $set + $this->ReadPropertyInteger('CloseOffset') * 60 : null;
+                $closeTime = $nightStart === null ? null : min($nightStart, $sun ?? $nightStart);
+                $earliest = $this->TimeToday($this->ReadPropertyString('CloseEarliest'), $now);
+                if ($closeTime !== null && $earliest !== null && $closeTime < $earliest && $earliest <= $nightStart) {
+                    $closeTime = $earliest;
+                }
+                break;
+        }
+
+        if ($now < $noon) {
+            $day = $openMode === 0 ? $centralDay : ($openTime !== null && $now >= $openTime && ($closeTime === null || $now < $closeTime || $closeMode === 0));
+            $mode = $openMode;
+        } else {
+            $day = $closeMode === 0 ? $centralDay : ($closeTime !== null && $now < $closeTime && ($openTime === null || $now >= $openTime || $openMode === 0));
+            $mode = $closeMode;
+        }
+
+        $label = $mode === 0 ? $planLabel : self::MODE_NAMES[$mode] . ($mode !== 2 ? ', ' . $planLabel : '');
+        if ($season !== '') {
+            $label .= ', ' . $season;
+        }
+
+        $fmt = function (?int $t, int $m, string $word) use ($planLabel) {
+            if ($m === 0) {
+                return $word . ' laut Zentrale';
+            }
+            return $word . ' ' . ($t !== null ? date('H:i', $t) : '–');
+        };
+        $times = 'Heute ' . $fmt($openTime, $openMode, 'auf') . ' · ' . $fmt($closeTime, $closeMode, 'zu') . ' (' . $planLabel . ($season !== '' ? ', ' . $season : '') . ')';
+        return [$day, $label, $times];
+    }
+
+    // ------------------------------------------------------------------
+    // Handbetrieb
+    // ------------------------------------------------------------------
+
+    private function ManualMove(int $target, string $reason, string $source)
+    {
+        $target = max(0, min(100, $target));
+        $this->ClearPending();
+        $this->StartManual();
+        $this->WriteAttributeInteger('LastTarget', $target);
+        $this->WriteAttributeString('LastReason', 'Handbetrieb');
+        $this->Drive($target, $reason, $source);
+        $this->SetStatusText($this->ManualText());
+    }
+
+    private function ManualText(): string
+    {
+        $until = $this->ReadAttributeInteger('ManualUntil');
+        return $until > 0 ? 'Handbetrieb bis ' . date('H:i', $until) : 'Handbetrieb bis Tag/Nacht-Wechsel';
+    }
+
+    private function StartManual()
+    {
+        $minutes = $this->ReadPropertyInteger('ManualLock');
+        $this->WriteAttributeInteger('ManualUntil', $minutes > 0 ? time() + $minutes * 60 : -1);
+        $this->WriteAttributeInteger('ManualPhase', $this->ReadAttributeInteger('OwnPhase'));
+        $this->SetValue('Handbetrieb', true);
+    }
+
+    private function ManualActive(): bool
+    {
+        $until = $this->ReadAttributeInteger('ManualUntil');
+        return $until === -1 || $until > time();
+    }
+
+    private function CheckManualExpiry()
+    {
+        $until = $this->ReadAttributeInteger('ManualUntil');
+        $expired = ($until > 0 && $until <= time())
+            || ($until === -1 && $this->ReadAttributeInteger('OwnPhase') !== $this->ReadAttributeInteger('ManualPhase'));
+        if ($expired) {
+            $this->WriteAttributeInteger('ManualUntil', 0);
+            $this->SetValue('Handbetrieb', false);
+            $this->WriteAttributeInteger('LastTarget', -1);
+            $this->Log('Sperrzeit beendet', 'Handbetrieb', 'Automatik', 'erreicht', 'Fahrten');
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Aktor
+    // ------------------------------------------------------------------
+
+    private function Schedule(int $target, string $reason, string $source, int $delay)
+    {
+        if ($delay <= 0) {
+            $this->ClearPending();
+            $this->Drive($target, $reason, $source);
+            return;
+        }
+        $this->WriteAttributeString('Pending', json_encode(['target' => $target, 'reason' => $reason, 'source' => $source]));
+        $this->SetTimerInterval('Pending', $delay * 1000);
+        $this->SetStatusText($reason . ' (startet in ' . $delay . ' s)');
+    }
+
+    private function ClearPending()
+    {
+        $this->SetTimerInterval('Pending', 0);
+        $this->WriteAttributeString('Pending', '');
+    }
+
+    private function Drive(int $target, string $reason, string $source)
+    {
+        $levelID = $this->ReadPropertyInteger('LevelVariable');
+        if (!$this->VarOk($levelID)) {
+            $this->SetStatusText('Keine Positionsvariable');
+            return;
+        }
+        if ($this->ReadFlag($this->ReadPropertyInteger('UnreachVariable')) === true) {
+            $this->ReportError('Aktor nicht erreichbar, Fahrt auf ' . $target . ' % nicht möglich', $reason);
+            return;
+        }
+        $from = $this->CurrentPosition() ?? $target;
+        $duration = (int) ceil($this->ReadPropertyInteger('TravelTime') * abs($target - $from) / 100);
+        // vor dem Senden merken, damit eine schnelle Rückmeldung nicht als Handbedienung gilt
+        $this->WriteAttributeInteger('CommandTime', time());
+        $this->WriteAttributeInteger('CommandTarget', $target);
+        $this->WriteAttributeInteger('CommandDuration', $duration);
+        $ok = @RequestAction($levelID, $this->ToRaw($target));
+        if ($ok === false) {
+            $this->WriteAttributeInteger('CommandTarget', -1);
+            $this->ReportError('Befehl an Aktor fehlgeschlagen', $reason);
+            return;
+        }
+        if (!$this->VarOk($this->ReadPropertyInteger('ActivityVariable'))) {
+            $this->SetValue('Fahrstatus', $target > $from ? 1 : ($target < $from ? 2 : 0));
+        }
+        $this->SetTimerInterval('MoveCheck', ($duration + 10) * 1000);
+        $this->SetStatusText($reason);
+
+        $kind = in_array($reason, ['Alarm ausgelöst', 'Sturm', 'Aussperrschutz'], true) ? 'Sicherheit' : 'Fahrten';
+        $this->Log('fährt auf ' . $target . ' %', $reason, $source, 'gesendet', $kind);
+        $this->PushVisu(['type' => 'move', 'from' => $from, 'to' => $target, 'duration' => $duration]);
+        $this->NotifyChange();
+    }
+
+    private function StopMotor(string $source)
+    {
+        $this->ClearPending();
+        $stopID = $this->ReadPropertyInteger('StopVariable');
+        $levelID = $this->ReadPropertyInteger('LevelVariable');
+        if ($this->VarOk($stopID)) {
+            @RequestAction($stopID, true);
+        } elseif ($this->VarOk($levelID)) {
+            $parent = IPS_GetParent($levelID);
+            $isHM = @IPS_InstanceExists($parent) && IPS_GetInstance($parent)['ModuleInfo']['ModuleID'] === self::$GUID_HOMEMATIC_DEVICE;
+            if ($isHM && function_exists('HM_WriteValueBoolean')) {
+                @HM_WriteValueBoolean($parent, 'STOP', true);
+            } else {
+                $pos = $this->CurrentPosition();
+                if ($pos !== null) {
+                    @RequestAction($levelID, $this->ToRaw($pos));
+                }
+            }
+        }
+        $this->StartManual();
+        $pos = $this->CurrentPosition();
+        $this->WriteAttributeInteger('LastTarget', $pos ?? -1);
+        $this->WriteAttributeInteger('CommandTarget', -1);
+        $this->SetTimerInterval('MoveCheck', 3000);
+        if (!$this->VarOk($this->ReadPropertyInteger('ActivityVariable'))) {
+            $this->SetValue('Fahrstatus', 0);
+        }
+        $this->Log('Stopp', 'Bedienung', $source, 'erreicht', 'Fahrten');
+        $this->SetStatusText('Gestoppt, ' . $this->ManualText());
+        $this->PushVisu(['type' => 'stop']);
+        $this->NotifyChange();
+    }
+
+    private function OnPositionFeedback()
+    {
+        $pos = $this->CurrentPosition();
+        if ($pos === null) {
+            return;
+        }
+        $old = $this->GetValue('Position');
+        $this->SetValue('Position', $pos);
+
+        $target = $this->ReadAttributeInteger('CommandTarget');
+        $since = time() - $this->ReadAttributeInteger('CommandTime');
+        $window = $this->ReadAttributeInteger('CommandDuration') + 15;
+        if ($target >= 0 && abs($pos - $target) <= 2) {
+            if (!$this->VarOk($this->ReadPropertyInteger('ActivityVariable'))) {
+                $this->SetValue('Fahrstatus', 0);
+            }
+            $this->SetTimerInterval('MoveCheck', 0);
+            $this->WriteAttributeInteger('CommandTarget', -1);
+            if ($this->ReadAttributeBoolean('Error')) {
+                $this->WriteAttributeBoolean('Error', false);
+            }
+        } elseif ($target < 0 && $since > $window && abs($pos - $old) >= 3 && $this->ReadPropertyBoolean('ManualDetect')) {
+            // Bewegung ohne Befehl des Moduls: Hand am Taster
+            $this->StartManual();
+            $this->WriteAttributeInteger('LastTarget', $pos);
+            $this->Log('auf ' . $pos . ' % gefahren', 'Hand am Taster', 'Wandtaster', 'erreicht', 'Fahrten');
+            $this->SetStatusText('Taster, ' . $this->ManualText());
+        }
+        $this->PushVisu(['type' => 'pos', 'pos' => $pos]);
+        $this->NotifyChange();
+    }
+
+    private function FeedbackVariable(): int
+    {
+        $status = $this->ReadPropertyInteger('StatusVariable');
+        return $this->VarOk($status) ? $status : $this->ReadPropertyInteger('LevelVariable');
+    }
+
+    private function RawRange(): array
+    {
+        if ($this->ReadPropertyInteger('DeviceType') === 2) {
+            return [$this->ReadPropertyFloat('RawOpen'), $this->ReadPropertyFloat('RawClosed')];
+        }
+        return [1.0, 0.0]; // HomeMatic und HomeMatic IP: LEVEL 1.0 = offen
+    }
+
+    private function CurrentPosition(): ?int
+    {
+        $raw = $this->ReadNumber($this->FeedbackVariable());
+        if ($raw === null) {
+            return null;
+        }
+        [$open, $closed] = $this->RawRange();
+        if ($open == $closed) {
+            return null;
+        }
+        $pos = ($raw - $closed) / ($open - $closed) * 100;
+        return (int) round(max(0, min(100, $pos)));
+    }
+
+    private function ToRaw(int $pos)
+    {
+        [$open, $closed] = $this->RawRange();
+        $raw = $closed + ($open - $closed) * $pos / 100;
+        $levelID = $this->ReadPropertyInteger('LevelVariable');
+        if (IPS_GetVariable($levelID)['VariableType'] === VARIABLETYPE_INTEGER) {
+            return (int) round($raw);
+        }
+        return round($raw, 3);
+    }
+
+    /** 0 = zu, 1 = gekippt, 2 = offen. */
+    private function WindowState(): int
+    {
+        $v = $this->ReadNumber($this->ReadPropertyInteger('WindowVariable'));
+        if ($v === null) {
+            return 0;
+        }
+        if ($this->ReadPropertyInteger('WindowType') === 1) {
+            $v = (int) $v;
+            return in_array($v, [1, 2], true) ? $v : 0;
+        }
+        return $v > 0 ? 2 : 0;
+    }
+
+    // ------------------------------------------------------------------
+    // Zentrale, Protokoll, Visualisierung
+    // ------------------------------------------------------------------
+
+    private function ControllerOk(): bool
+    {
+        $id = $this->ReadPropertyInteger('ControllerID');
+        return $id > 1 && @IPS_InstanceExists($id) && IPS_GetInstance($id)['ModuleInfo']['ModuleID'] === self::$GUID_ZENTRALE;
+    }
+
+    private function ControllerState(): ?array
+    {
+        if (!$this->ControllerOk()) {
+            return null;
+        }
+        $s = json_decode(ROLZ_GetState($this->ReadPropertyInteger('ControllerID')), true);
+        return is_array($s) && isset($s['phaseId']) ? $s : null;
+    }
+
+    private function Log(string $action, string $reason, string $source, string $result, string $kind)
+    {
+        if ($this->ControllerOk()) {
+            ROLZ_AddLog($this->ReadPropertyInteger('ControllerID'), IPS_GetName($this->InstanceID), $action, $reason, $source, $result, $kind);
+        }
+    }
+
+    private function Notify(string $kind, string $title, string $text)
+    {
+        if ($this->ReadPropertyBoolean('NotifyEnabled') && $this->ControllerOk()) {
+            ROLZ_Notify($this->ReadPropertyInteger('ControllerID'), $kind, $title, $text);
+        }
+    }
+
+    private function ReportError(string $text, string $reason)
+    {
+        $first = !$this->ReadAttributeBoolean('Error');
+        $this->WriteAttributeBoolean('Error', true);
+        $this->SetStatusText('Fehler: ' . $text);
+        $this->Log($text, $reason, 'Überwachung', 'Fehler', 'Fehler');
+        if ($first) {
+            $this->Notify('error', 'Rollladen ' . IPS_GetName($this->InstanceID), $text);
+        }
+        $this->NotifyChange();
+    }
+
+    private function SetStatusText(string $text)
+    {
+        if ($this->GetValue('Status') !== $text) {
+            $this->SetValue('Status', $text);
+            $this->NotifyChange();
+        }
+    }
+
+    private function VisuData(bool $withLog): array
+    {
+        $pos = $this->CurrentPosition();
+        $data = [
+            'type'     => 'full',
+            'id'       => $this->InstanceID,
+            'name'     => IPS_GetName($this->InstanceID),
+            'pos'      => $pos ?? 0,
+            'moving'   => (int) $this->GetValue('Fahrstatus'),
+            'target'   => $this->ReadAttributeInteger('CommandTarget'),
+            'remaining' => max(0, $this->ReadAttributeInteger('CommandTime') + $this->ReadAttributeInteger('CommandDuration') - time()),
+            'auto'     => (bool) $this->GetValue('Automatik'),
+            'manual'   => (bool) $this->GetValue('Handbetrieb'),
+            'status'   => (string) $this->GetValue('Status'),
+            'window'   => $this->WindowState(),
+            'error'    => $this->ReadAttributeBoolean('Error'),
+            'toggles'  => [
+                ['key' => 'Automatik', 'label' => 'Automatik aktiv', 'on' => (bool) $this->GetValue('Automatik')],
+                ['key' => 'AbwesenheitSchliessen', 'label' => 'Bei Abwesenheit schließen', 'on' => (bool) $this->GetValue('AbwesenheitSchliessen')],
+                ['key' => 'AlarmScharfSchliessen', 'label' => 'Bei Alarm scharf schließen', 'on' => (bool) $this->GetValue('AlarmScharfSchliessen')],
+                ['key' => 'Beschattung', 'label' => 'Beschattung', 'on' => (bool) $this->GetValue('Beschattung')],
+                ['key' => 'HomeofficePlan', 'label' => 'Homeoffice-Plan nutzen', 'on' => (bool) $this->GetValue('HomeofficePlan')]
+            ]
+        ];
+        if ($withLog) {
+            $data['log'] = [];
+            if ($this->ControllerOk()) {
+                $name = IPS_GetName($this->InstanceID);
+                foreach (json_decode(ROLZ_GetLog($this->ReadPropertyInteger('ControllerID')), true) ?: [] as $e) {
+                    if ($e['name'] === $name) {
+                        $data['log'][] = ['t' => date('d.m. H:i', (int) $e['t']), 'action' => $e['action'], 'reason' => $e['reason']];
+                        if (count($data['log']) >= 10) {
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        return $data;
+    }
+
+    private function PushVisu(array $data)
+    {
+        if (method_exists($this, 'UpdateVisualizationValue')) {
+            $this->UpdateVisualizationValue(json_encode($data));
+        }
+    }
+
+    /** Eigene Kachel aktualisieren und Zentrale informieren. */
+    private function NotifyChange()
+    {
+        $data = $this->VisuData(false);
+        $data['type'] = 'state';
+        $this->PushVisu($data);
+        if ($this->ControllerOk()) {
+            ROLZ_ShutterChanged($this->ReadPropertyInteger('ControllerID'), $this->InstanceID);
+        }
+    }
+}
