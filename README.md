@@ -1,4 +1,4 @@
-# Rollladensteuerung für IP-Symcon (Version 1.12)
+# Rollladensteuerung für IP-Symcon (Version 1.13)
 
 Autor: Zerfasm
 
@@ -41,6 +41,8 @@ Neu in 1.10: Fahrzeiten hoch/runter mit Kommazahl (z. B. 28,5 s). Bisherige Wert
 Neu in 1.11: Darstellung pro Rollladen wählbar (Rollladen › Gerät › „Darstellung in der Übersicht“): Fenster normal, Fenster groß (1,5-fach breit), Fenstertür (hoch, schmal), Schiebetür (Flügel, hoch mit Griff und Schiebepfeil), Festverglasung hoch (neben der Schiebetür) und Haustür (hoch, grau). Kacheln oben bündig, lange Namen werden gekürzt (voller Name beim Darüberfahren).
 
 Neu in 1.12: Rollladenpanzer hellgrau/weiß gestreift statt blaugrau (Übersicht, Bedienfeld und Einzelkachel).
+
+Neu in 1.13: Fahrzeiten hoch/runter werden beim Auswählen des Aktors automatisch aus der CCU gelesen (Geräteparameter REFERENCE_RUNNING_TIME_BOTTOM_TOP / _TOP_BOTTOM, HomeMatic und HomeMatic IP). Die Felder bleiben von Hand änderbar; ein eigener Wert hat immer Vorrang. Knopf „Fahrzeiten erneut aus der CCU lesen“ zum Nachladen. Zugangsdaten kommen aus dem HomeMatic Socket.
 
 Neu in 1.1: Öffnen und Schließen pro Rollladen nach Zentrale, Wochenplan, Sonnenaufgang/-untergang mit Versatz oder Kombination; Sommer/Winter-Umschaltung; optionale eigene Wochenpläne pro Rollladen.
 
@@ -108,7 +110,7 @@ Voraussetzung: IP-Symcon ab 7.1 (Kachel-Visualisierung mit HTML-SDK), getestet f
 | HomeMatic IP, z. B. HmIP-BROLL / HmIP-FROLL | Kanal 4 › LEVEL | Kanal 3 › LEVEL | Kanal 3 › ACTIVITY_STATE | leer lassen (STOP der Instanz) |
 
    - **Erreichbarkeit:** optional `UNREACH` aus Kanal 0 (Wartungskanal) für die Fehlerüberwachung.
-   - **Fahrzeiten für Anzeige und Überwachung (hoch / runter):** ungefähre Dauer einer kompletten Fahrt in jede Richtung. Das sind nur Richtwerte für Animation, Fehlererkennung und Tastererkennung. Die echte Fahrzeit bleibt im Aktor eingestellt und wird vom Modul nicht verändert.
+   - **Fahrzeiten für Anzeige und Überwachung (hoch / runter):** werden beim Auswählen des Aktors aus der CCU gelesen und können danach von Hand angepasst werden. Das sind nur Richtwerte für Animation, Fehlererkennung und Tastererkennung. Die echte Fahrzeit bleibt im Aktor eingestellt und wird vom Modul nicht verändert.
    - Andere Aktoren: Gerätetyp „Benutzerdefiniert“ und Rohwert bei offen/zu eintragen (z. B. 100 / 0).
 4. **Positionen:** Tag, Nacht, Beschattung, Hitzeschutz, Lüftung, Aussperrschutz, Sturm, Abwesenheit (jeweils 100 % = offen).
 5. **Fenster und Tür:** Kontakt (HmIP-SWDO, Wert > 0 = offen) oder Drehgriff (HmIP-SRH / HM-Sec-RHS: 0 = zu, 1 = gekippt, 2 = offen). Bei offen: Aussperrschutz oder Lüftung, bei gekippt: Lüftung oder nichts.

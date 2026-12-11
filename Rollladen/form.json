@@ -35,7 +35,8 @@
                 {
                     "type": "SelectVariable",
                     "name": "LevelVariable",
-                    "caption": "Positionsvariable zum Fahren (LEVEL, bei HmIP Kanal 4)"
+                    "caption": "Positionsvariable zum Fahren (LEVEL, bei HmIP Kanal 4)",
+                    "onChange": "ROL_ReadTravelTimesFromCCU($id, $LevelVariable);"
                 },
                 {
                     "type": "SelectVariable",
@@ -79,6 +80,13 @@
                     "items": [
                         { "type": "NumberSpinner", "name": "TravelUp", "caption": "Fahrzeit hoch (ganz zu → ganz auf)", "suffix": " s", "digits": 1, "minimum": 1, "maximum": 300 },
                         { "type": "NumberSpinner", "name": "TravelDown", "caption": "Fahrzeit runter (ganz auf → ganz zu)", "suffix": " s", "digits": 1, "minimum": 1, "maximum": 300 }
+                    ]
+                },
+                {
+                    "type": "RowLayout",
+                    "items": [
+                        { "type": "Button", "caption": "Fahrzeiten erneut aus der CCU lesen", "onClick": "ROL_ReadTravelTimesFromCCU($id, $LevelVariable);" },
+                        { "type": "Label", "name": "CCUInfo", "caption": "Werden beim Auswählen des Aktors automatisch aus der CCU gelesen (HomeMatic und HomeMatic IP). Danach von Hand änderbar, gespeichert wird mit „Übernehmen“." }
                     ]
                 },
                 {

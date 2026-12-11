@@ -89,6 +89,9 @@ class Rollladen extends IPSModule
         $this->RegisterAttributeInteger('CommandTime', 0);
         $this->RegisterAttributeInteger('CommandTarget', -1);
         $this->RegisterAttributeInteger('CommandDuration', 0);
+        $this->RegisterAttributeInteger('CCUFor', 0);
+        $this->RegisterAttributeFloat('CCUUp', 0.0);
+        $this->RegisterAttributeFloat('CCUDown', 0.0);
         $this->RegisterAttributeInteger('ManualUntil', 0);
         $this->RegisterAttributeInteger('ManualPhase', 0);
         $this->RegisterAttributeString('Shade', '{"active":false,"since":0}');
@@ -155,6 +158,24 @@ class Rollladen extends IPSModule
 
         if ($this->ReadPropertyBoolean('OwnPlan')) {
             $this->CreatePlans($this->InstanceID, 'ROL_Evaluate(' . $this->InstanceID . ');', 200);
+        }
+
+        // Fahrzeiten automatisch aus der CCU, wenn der Aktor neu hinterlegt/gewechselt wurde
+        $levelID = $this->ReadPropertyInteger('LevelVariable');
+        if ($this->VarOk($levelID) && $this->ReadAttributeInteger('CCUFor') !== $levelID) {
+            $this->WriteAttributeInteger('CCUFor', $levelID);
+            $this->WriteAttributeFloat('CCUUp', 0.0);
+            $this->WriteAttributeFloat('CCUDown', 0.0);
+            if ($this->IsHomeMatic(IPS_GetParent($levelID))) {
+                $r = $this->FetchTravelTimes($levelID);
+                if (isset($r['up'])) {
+                    $this->WriteAttributeFloat('CCUUp', round($r['up'], 1));
+                    $this->WriteAttributeFloat('CCUDown', round($r['down'], 1));
+                    $this->SendDebug('CCU', 'Fahrzeiten automatisch gelesen: hoch ' . $r['up'] . ' s, runter ' . $r['down'] . ' s', 0);
+                } else {
+                    $this->SendDebug('CCU', 'Fahrzeiten nicht gelesen: ' . $r['error'], 0);
+                }
+            }
         }
 
         if (!$this->VarOk($this->ReadPropertyInteger('LevelVariable'))) {
@@ -265,6 +286,168 @@ class Rollladen extends IPSModule
     public function Stop()
     {
         $this->StopMotor('Skript');
+    }
+
+    /**
+     * Liest die Fahrzeiten (REFERENCE_RUNNING_TIME_*) aus den Geräteeinstellungen des Aktors in der CCU
+     * und trägt sie in die Formularfelder ein. Gespeichert wird erst mit "Übernehmen", die Werte bleiben änderbar.
+     */
+    public function ReadTravelTimesFromCCU(int $LevelVariable)
+    {
+        $result = $this->FetchTravelTimes($LevelVariable);
+        if (isset($result['error'])) {
+            $this->SendDebug('CCU', $result['error'], 0);
+            if (!empty($result['silent'])) {
+                // kein HomeMatic-Gerät gewählt: still bleiben, Werte von Hand eintragen
+                if (method_exists($this, 'UpdateFormField')) {
+                    $this->UpdateFormField('CCUInfo', 'caption', 'Kein HomeMatic-Aktor gewählt: Fahrzeiten bitte von Hand eintragen.');
+                }
+                return false;
+            }
+            $this->ShowFormMessage('Fahrzeiten konnten nicht gelesen werden: ' . $result['error'] . '. Bitte von Hand eintragen.');
+            return false;
+        }
+        $up = round($result['up'], 1);
+        $down = round($result['down'], 1);
+        $this->SendDebug('CCU', 'Fahrzeiten gelesen: hoch ' . $up . ' s, runter ' . $down . ' s (' . $result['address'] . ')', 0);
+        if (method_exists($this, 'UpdateFormField')) {
+            $this->UpdateFormField('TravelUp', 'value', $up);
+            $this->UpdateFormField('TravelDown', 'value', $down);
+        }
+        $this->ShowFormMessage('Aus der CCU gelesen: hoch ' . str_replace('.', ',', (string) $up) . ' s, runter ' . str_replace('.', ',', (string) $down) . ' s. Zum Speichern auf „Übernehmen“ klicken – du kannst die Werte vorher noch ändern.');
+        return json_encode(['up' => $up, 'down' => $down]);
+    }
+
+    private function ShowFormMessage(string $text)
+    {
+        if (method_exists($this, 'UpdateFormField')) {
+            $this->UpdateFormField('CCUInfo', 'caption', $text);
+        }
+        echo $text;
+    }
+
+    /** @return array{up:float,down:float,address:string}|array{error:string} */
+    private function FetchTravelTimes(int $levelID): array
+    {
+        if (!$this->VarOk($levelID)) {
+            return ['error' => 'keine Positionsvariable ausgewählt', 'silent' => true];
+        }
+        $device = IPS_GetParent($levelID);
+        if (!$this->IsHomeMatic($device)) {
+            return ['error' => 'die Positionsvariable gehört zu keinem HomeMatic-Gerät', 'silent' => true];
+        }
+        $dev = json_decode(IPS_GetConfiguration($device), true) ?: [];
+        $address = (string) $this->ConfigValue($dev, ['Address']);
+        $protocol = (int) $this->ConfigValue($dev, ['Protocol']);
+        if ($address === '') {
+            return ['error' => 'Geräteadresse nicht gefunden'];
+        }
+        $socket = IPS_GetInstance($device)['ConnectionID'] ?? 0;
+        if ($socket <= 0) {
+            return ['error' => 'kein HomeMatic Socket verbunden'];
+        }
+        $sock = json_decode(IPS_GetConfiguration($socket), true) ?: [];
+        $host = (string) $this->ConfigValue($sock, ['Host', 'IPAddress', 'IP']);
+        $user = (string) $this->ConfigValue($sock, ['Username', 'User']);
+        $pass = (string) $this->ConfigValue($sock, ['Password']);
+        $ssl = (bool) $this->ConfigValue($sock, ['UseSSL', 'SSL']);
+        if ($host === '') {
+            return ['error' => 'CCU-Adresse im HomeMatic Socket nicht gefunden'];
+        }
+        $ports = [0 => [2001, 42001], 1 => [2000, 42000], 2 => [2010, 42010]][$protocol] ?? [2001, 42001];
+        $url = ($ssl ? 'https' : 'http') . '://' . $host . ':' . ($ssl ? $ports[1] : $ports[0]) . '/';
+
+        // Kandidaten: eigener Kanal, dann die übrigen Kanäle des Geräts
+        $serial = explode(':', $address)[0];
+        $candidates = [$address];
+        for ($c = 0; $c <= 6; $c++) {
+            $a = $serial . ':' . $c;
+            if (!in_array($a, $candidates, true)) {
+                $candidates[] = $a;
+            }
+        }
+        $lastError = 'Parameter REFERENCE_RUNNING_TIME_* nicht gefunden';
+        foreach ($candidates as $a) {
+            $set = $this->XmlRpc($url, $user, $pass, 'getParamset', [$a, 'MASTER']);
+            if (isset($set['__error'])) {
+                $lastError = $set['__error'];
+                if (strpos($lastError, 'Verbindung') !== false || strpos($lastError, 'HTTP 401') !== false) {
+                    break; // CCU nicht erreichbar oder Anmeldung falsch: weitere Kanäle zwecklos
+                }
+                continue;
+            }
+            $up = $set['REFERENCE_RUNNING_TIME_BOTTOM_TOP'] ?? null;
+            $down = $set['REFERENCE_RUNNING_TIME_TOP_BOTTOM'] ?? null;
+            if (is_numeric($up) && is_numeric($down) && $up > 0 && $down > 0) {
+                return ['up' => (float) $up, 'down' => (float) $down, 'address' => $a];
+            }
+        }
+        return ['error' => $lastError];
+    }
+
+    private function ConfigValue(array $conf, array $names)
+    {
+        foreach ($names as $n) {
+            foreach ($conf as $k => $v) {
+                if (strcasecmp($k, $n) === 0) {
+                    return $v;
+                }
+            }
+        }
+        return '';
+    }
+
+    /** Einfache XML-RPC-Abfrage an die CCU. Liefert die Struktur als Array oder ['__error' => Text]. */
+    private function XmlRpc(string $url, string $user, string $pass, string $method, array $params): array
+    {
+        $xml = '<?xml version="1.0"?><methodCall><methodName>' . htmlspecialchars($method) . '</methodName><params>';
+        foreach ($params as $p) {
+            $xml .= '<param><value><string>' . htmlspecialchars((string) $p) . '</string></value></param>';
+        }
+        $xml .= '</params></methodCall>';
+        $headers = "Content-Type: text/xml\r\n";
+        if ($user !== '' || $pass !== '') {
+            $headers .= 'Authorization: Basic ' . base64_encode($user . ':' . $pass) . "\r\n";
+        }
+        $ctx = stream_context_create([
+            'http' => ['method' => 'POST', 'header' => $headers, 'content' => $xml, 'timeout' => 5, 'ignore_errors' => true],
+            // CCU nutzt ein selbst signiertes Zertifikat
+            'ssl'  => ['verify_peer' => false, 'verify_peer_name' => false, 'allow_self_signed' => true]
+        ]);
+        $resp = @file_get_contents($url, false, $ctx);
+        if ($resp === false) {
+            return ['__error' => 'Verbindung zur CCU fehlgeschlagen (' . $url . ')'];
+        }
+        $status = isset($http_response_header[0]) && preg_match('/\s(\d{3})\s/', $http_response_header[0], $m) ? (int) $m[1] : 200;
+        if ($status !== 200) {
+            return ['__error' => 'CCU antwortet mit HTTP ' . $status . ($status === 401 ? ' (Benutzer/Passwort im Socket prüfen)' : '')];
+        }
+        $prev = libxml_use_internal_errors(true);
+        $doc = simplexml_load_string($resp);
+        libxml_use_internal_errors($prev);
+        if ($doc === false) {
+            return ['__error' => 'ungültige Antwort der CCU'];
+        }
+        if (isset($doc->fault)) {
+            return ['__error' => 'CCU meldet Fehler für diesen Kanal'];
+        }
+        $out = [];
+        foreach ($doc->xpath('//params/param/value/struct/member') ?: [] as $member) {
+            $name = (string) $member->name;
+            $val = $member->value;
+            if (isset($val->double)) {
+                $out[$name] = (float) $val->double;
+            } elseif (isset($val->i4)) {
+                $out[$name] = (int) $val->i4;
+            } elseif (isset($val->int)) {
+                $out[$name] = (int) $val->int;
+            } elseif (isset($val->boolean)) {
+                $out[$name] = ((string) $val->boolean) === '1';
+            } else {
+                $out[$name] = (string) $val;
+            }
+        }
+        return $out;
     }
 
     /** Hebt die Sperrzeit nach Handbedienung auf. */
@@ -833,6 +1016,10 @@ class Rollladen extends IPSModule
         $f = $this->ReadPropertyFloat($up ? 'TravelUp' : 'TravelDown');
         if ($f > 0) {
             return $f;
+        }
+        $c = $this->ReadAttributeFloat($up ? 'CCUUp' : 'CCUDown');
+        if ($c > 0) {
+            return $c;
         }
         $v = $this->ReadPropertyInteger($up ? 'TravelTimeUp' : 'TravelTimeDown');
         return (float) ($v > 0 ? $v : max(3, $this->ReadPropertyInteger('TravelTime')));
