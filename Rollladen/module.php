@@ -102,6 +102,7 @@ class Rollladen extends IPSModule
         $this->RegisterAttributeBoolean('WindowMoved', false);
         $this->RegisterAttributeInteger('LockPos', -1);
         $this->RegisterAttributeString('LockHow', '');
+        $this->RegisterAttributeString('NextCache', '');
         $this->RegisterAttributeInteger('CCUFor', 0);
         $this->RegisterAttributeFloat('CCUUp', 0.0);
         $this->RegisterAttributeFloat('CCUDown', 0.0);
@@ -217,6 +218,7 @@ class Rollladen extends IPSModule
             $this->SetValue('Position', $pos);
         }
         $this->WriteAttributeInteger('LastTarget', -1);
+        $this->WriteAttributeString('NextCache', '');
         $this->Evaluate();
     }
 
@@ -1155,6 +1157,137 @@ class Rollladen extends IPSModule
     }
 
     // ------------------------------------------------------------------
+    // Nächste Fahrten (Vorschau im Bedienfeld)
+    // ------------------------------------------------------------------
+
+    /** Nächstes Öffnen und Schließen: Liste [dir, when, time, reason, pos], nach Zeit sortiert. 60 s zwischengespeichert. */
+    private function NextMoves(): array
+    {
+        $cache = json_decode($this->ReadAttributeString('NextCache'), true);
+        if (is_array($cache) && isset($cache['at'], $cache['data']) && time() - (int) $cache['at'] < 60 && date('H:i', (int) $cache['at']) !== '00:00') {
+            return $cache['data'];
+        }
+        $out = [];
+        try {
+            $out = $this->ComputeNextMoves(time());
+        } catch (Throwable $e) {
+            $this->SendDebug('Nächste Fahrten', $e->getMessage(), 0);
+        }
+        $this->WriteAttributeString('NextCache', json_encode(['at' => time(), 'data' => $out]));
+        return $out;
+    }
+
+    private function ComputeNextMoves(int $now): array
+    {
+        if (!$this->ControllerOk() || !$this->GetValue('Automatik')) {
+            return [];
+        }
+        $ctrl = $this->ReadPropertyInteger('ControllerID');
+        $next = ['open' => null, 'close' => null];
+        for ($d = 0; $d <= 2 && ($next['open'] === null || $next['close'] === null); $d++) {
+            $ts = mktime(12, 0, 0, (int) date('n', $now), (int) date('j', $now) + $d, (int) date('Y', $now));
+            $info = json_decode(ROLZ_GetDayInfo($ctrl, $ts), true);
+            if (!is_array($info)) {
+                return [];
+            }
+            foreach ($this->TimesForDay($info, $ts) as $dir => [$t, $reason]) {
+                if ($t !== null && $t > $now && $next[$dir] === null) {
+                    $next[$dir] = [$t, $reason];
+                }
+            }
+        }
+        $out = [];
+        foreach ($next as $dir => $n) {
+            if ($n === null) {
+                continue;
+            }
+            $days = (int) round((mktime(0, 0, 0, (int) date('n', $n[0]), (int) date('j', $n[0]), (int) date('Y', $n[0]))
+                - mktime(0, 0, 0, (int) date('n', $now), (int) date('j', $now), (int) date('Y', $now))) / 86400);
+            $word = [0 => 'heute', 1 => 'morgen', 2 => 'übermorgen'][$days] ?? date('d.m.', $n[0]);
+            $out[] = [
+                'dir'    => $dir,
+                'time'   => $n[0],
+                'when'   => $word . ' ' . date('H:i', $n[0]),
+                'reason' => $n[1],
+                'pos'    => $this->ReadPropertyInteger($dir === 'open' ? 'DayPosition' : 'NightPosition')
+            ];
+        }
+        usort($out, function ($a, $b) {
+            return $a['time'] <=> $b['time'];
+        });
+        return $out;
+    }
+
+    /** Öffnungs- und Schließzeit eines Tages nach denselben Regeln wie DayFor. */
+    private function TimesForDay(array $info, int $ts): array
+    {
+        $holiday = !empty($info['holiday']);
+        $plan = $holiday ? 'Feiertag' : 'Normal';
+        $planLabel = ($this->ReadPropertyBoolean('OwnPlan') ? 'eigener Plan ' : 'Plan ') . $plan;
+        $wo = !empty($info['weekendLike']) ? max(0, $this->ReadPropertyInteger('WeekendOffset')) * 60 : 0;
+        [$openMode, $closeMode] = $this->Modes();
+        [$dayStart, $nightStart] = $this->PlanTimesToday($plan, $ts);
+        $rise = $info['sunrise'] ?? null;
+        $set = $info['sunset'] ?? null;
+        $sensor = !empty($info['sensor']) || $this->ReadPropertyBoolean('OwnPlan');
+        $offs = function (int $min): string {
+            return $min === 0 ? '' : ($min > 0 ? ' + ' : ' − ') . abs($min) . ' min';
+        };
+
+        $oOff = $this->ReadPropertyInteger('OpenOffset');
+        switch ($openMode) {
+            case 1:
+                $open = [$dayStart, $planLabel];
+                break;
+            case 2:
+                $open = [$rise !== null ? $rise + $oOff * 60 : $dayStart, 'Sonnenaufgang' . $offs($oOff)];
+                break;
+            case 3:
+                $sun = $rise !== null ? $rise + $oOff * 60 : null;
+                $t = $dayStart === null ? null : max($dayStart, $sun ?? $dayStart);
+                $latest = $this->TimeToday($this->ReadPropertyString('OpenLatest'), $ts);
+                $why = 'Sonnenaufgang' . $offs($oOff) . ', frühestens laut ' . $planLabel;
+                if ($t !== null && $latest !== null && $t > $latest && $latest >= $dayStart) {
+                    $t = $latest;
+                    $why = 'spätestens ' . $this->ReadPropertyString('OpenLatest') . ' Uhr';
+                }
+                $open = [$t, $why];
+                break;
+            default:
+                $open = [$dayStart, $planLabel . ($sensor ? ', frühestens' : '')];
+        }
+        $cOff = $this->ReadPropertyInteger('CloseOffset');
+        switch ($closeMode) {
+            case 1:
+                $close = [$nightStart, $planLabel];
+                break;
+            case 2:
+                $close = [$set !== null ? $set + $cOff * 60 : $nightStart, 'Sonnenuntergang' . $offs($cOff)];
+                break;
+            case 3:
+                $sun = $set !== null ? $set + $cOff * 60 : null;
+                $t = $nightStart === null ? null : min($nightStart, $sun ?? $nightStart);
+                $earliest = $this->TimeToday($this->ReadPropertyString('CloseEarliest'), $ts);
+                $why = 'Sonnenuntergang' . $offs($cOff) . ', spätestens laut ' . $planLabel;
+                if ($t !== null && $earliest !== null && $t < $earliest && $earliest <= $nightStart) {
+                    $t = $earliest;
+                    $why = 'frühestens ' . $this->ReadPropertyString('CloseEarliest') . ' Uhr';
+                }
+                $close = [$t, $why];
+                break;
+            default:
+                $close = [$nightStart, $planLabel . ($sensor ? ', spätestens' : '')];
+        }
+        if ($open[0] !== null) {
+            $open[0] += $wo;
+        }
+        if ($close[0] !== null && $closeMode === 0) {
+            $close[0] += $wo;
+        }
+        return ['open' => $open, 'close' => $close];
+    }
+
+    // ------------------------------------------------------------------
     // Handbetrieb
     // ------------------------------------------------------------------
 
@@ -1923,6 +2056,7 @@ class Rollladen extends IPSModule
             'tUp'      => round($this->TravelSeconds(true), 1),
             'tDown'    => round($this->TravelSeconds(false), 1),
             'vent'     => $this->ReadPropertyInteger('VentPosition'),
+            'next'     => $this->NextMoves(),
             'moving'   => (int) $this->GetValue('Fahrstatus'),
             'target'   => $this->ReadAttributeInteger('CommandTarget'),
             'remaining' => max(0, $this->ReadAttributeInteger('CommandTime') + $this->ReadAttributeInteger('CommandDuration') - time()),

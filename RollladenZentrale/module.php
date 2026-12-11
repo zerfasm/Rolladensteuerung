@@ -299,6 +299,22 @@ class RollladenZentrale extends IPSModule
     }
 
     /** Heutige Planzeiten als JSON [Beginn Tag, Beginn Nacht] (Zeitstempel oder null). */
+    /** Kalender- und Sonnendaten eines Tages für die Vorschau der nächsten Fahrten (JSON). */
+    public function GetDayInfo(int $Timestamp): string
+    {
+        $today = date('Y-m-d', $Timestamp) === date('Y-m-d');
+        $holiday = $this->HolidayName($Timestamp, $today) !== '' || $this->VacationName($Timestamp) !== '';
+        [$rise, $set, $noon] = $this->SunTimes($Timestamp);
+        return json_encode([
+            'holiday'     => $holiday,
+            'weekendLike' => (int) date('N', $Timestamp) >= 6 || $holiday,
+            'sunrise'     => $rise,
+            'sunset'      => $set,
+            'solarNoon'   => $noon,
+            'sensor'      => $this->ReadPropertyInteger('DayMode') !== 0
+        ]);
+    }
+
     public function GetPlanTimes(string $Plan, int $Timestamp): string
     {
         $eid = $this->PlanEvent($this->InstanceID, $Plan);
@@ -1046,12 +1062,13 @@ class RollladenZentrale extends IPSModule
     // ------------------------------------------------------------------
 
 
-    private function HolidayName(int $ts): string
+    private function HolidayName(int $ts, bool $manual = true): string
     {
-        if ($this->GetValue('FeiertagManuell')) {
+        // manueller Schalter und externe Variable gelten nur für heute
+        if ($manual && $this->GetValue('FeiertagManuell')) {
             return 'manuell';
         }
-        $ext = $this->ReadFlag($this->ReadPropertyInteger('HolidayVariable'));
+        $ext = $manual ? $this->ReadFlag($this->ReadPropertyInteger('HolidayVariable')) : null;
         if ($ext === true) {
             return 'Feiertag';
         }

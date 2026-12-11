@@ -1,4 +1,4 @@
-# Rollladensteuerung für IP-Symcon (Version 1.34)
+# Rollladensteuerung für IP-Symcon (Version 1.35)
 
 Autor: Zerfasm
 
@@ -51,6 +51,8 @@ Neu in 1.15: Das Bedienfeld rechts zeigt die gewählte Form des Rollladens (Fens
 Neu in 1.16: Fahrzeiten-Lesen für HomeMatic IP verbessert: sucht alle Kanäle des Aktors ab und versteht auch das HmIP-Format Einheit/Wert (*_UNIT / *_VALUE). Wird nichts gefunden, nennt die Meldung die vorhandenen Zeitparameter; alle Werte stehen zusätzlich im Debug-Fenster.
 
 Neu in 1.18: Rollladenpanzer in Mikes gewohnter Optik: weißer Grund mit grauen Lamellen (rgba(130,130,130,0.8), Raster 3 × 5 px).
+
+Neu in 1.35: Bedienfeld rechts zeigt „Nächste Fahrten“ (nächstes Schließen und Öffnen mit Tag, Uhrzeit, Grund und Zielposition), berechnet nach denselben Regeln wie die Automatik (Wochenplan, Sonne ± Versatz, Wochenende, Feiertage/Ferien). Bei Helligkeit/Sonnenhöhe steht „frühestens“ bzw. „spätestens“ dabei. Bei ausgeschalteter Automatik wird der Block nicht angezeigt.
 
 Neu in 1.34: Homeoffice komplett entfernt (Wochenplan Homeoffice, Schalter „Homeoffice heute“, feste Homeoffice-Tage, „Homeoffice-Plan nutzen“). Beim Update werden die alten Homeoffice-Pläne und -Variablen gelöscht. Es gibt nur noch die Pläne Normal und Feiertag (Ferien = Feiertag).
 
