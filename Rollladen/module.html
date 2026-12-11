@@ -6,9 +6,10 @@
   .r-badge { font-size: 0.75em; padding: 2px 8px; border-radius: 999px; background: rgba(127,127,127,0.2); }
   .r-badge.on { background: var(--accent-color); color: var(--on-accent-color); }
   .r-badge.err { background: var(--error-color, #d33); color: var(--on-error-color, #fff); }
-  .r-win { position: relative; flex: 1 1 140px; min-height: 110px; border: 3px solid #333333; border-radius: 0; overflow: hidden; background: transparent; }
+  .r-win { position: relative; flex: 1 1 140px; min-height: 110px; border: 5px solid rgba(127,127,127,0.55); border-top-width: 14px; border-radius: 6px; overflow: hidden; background: linear-gradient(180deg, #8fc3f2, #d6ebff); }
+  .r-cross { position: absolute; left: 50%; top: 0; bottom: 0; width: 3px; background: rgba(255,255,255,0.6); }
   .r-win.open-door { border-color: var(--accent-color); }
-  .r-cover { position: absolute; left: 0; right: 0; top: 0; height: 0%; background-color: #ffffff; background-image: linear-gradient(0deg, rgba(130, 130, 130, 0.8) 70%, rgba(0, 0, 0, 0) 10%); background-size: 3px 5px; }
+  .r-cover { position: absolute; left: 0; right: 0; top: 0; height: 0%; background: repeating-linear-gradient(180deg, #8d9ab0 0 7px, #6a778c 7px 9px); }
   .r-pos { display: flex; justify-content: space-between; align-items: baseline; }
   .r-pos b { font-size: 1.9em; }
   .r-muted { opacity: 0.7; font-size: 0.85em; }
@@ -30,7 +31,7 @@
     <span class="r-name" id="name">Rollladen</span>
     <span class="r-badges" id="badges"></span>
   </div>
-  <div class="r-win" id="win"><div class="r-cover" id="cover"></div></div>
+  <div class="r-win" id="win"><div class="r-cover" id="cover"></div><div class="r-cross"></div></div>
   <div class="r-pos"><b id="pos">0 %</b><span class="r-muted" id="motion"></span></div>
   <input class="r-slider" id="slider" type="range" min="0" max="100" step="5" aria-label="Position in Prozent (100 = offen)">
   <div class="r-btns">
