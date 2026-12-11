@@ -63,12 +63,30 @@
                     "name": "Shape",
                     "caption": "Darstellung in der Übersicht",
                     "options": [
-                        { "caption": "Fenster normal", "value": 0 },
-                        { "caption": "Fenster groß", "value": 1 },
-                        { "caption": "Fenstertür", "value": 2 },
-                        { "caption": "Schiebetür (Flügel)", "value": 3 },
-                        { "caption": "Festverglasung hoch (neben Schiebetür)", "value": 4 },
-                        { "caption": "Haustür", "value": 5 }
+                        {
+                            "caption": "Fenster normal",
+                            "value": 0
+                        },
+                        {
+                            "caption": "Fenster groß",
+                            "value": 1
+                        },
+                        {
+                            "caption": "Fenstertür",
+                            "value": 2
+                        },
+                        {
+                            "caption": "Schiebetür (Flügel)",
+                            "value": 3
+                        },
+                        {
+                            "caption": "Festverglasung hoch (neben Schiebetür)",
+                            "value": 4
+                        },
+                        {
+                            "caption": "Haustür",
+                            "value": 5
+                        }
                     ]
                 },
                 {
@@ -78,15 +96,39 @@
                 {
                     "type": "RowLayout",
                     "items": [
-                        { "type": "NumberSpinner", "name": "TravelUp", "caption": "Fahrzeit hoch (ganz zu → ganz auf)", "suffix": " s", "digits": 1, "minimum": 1, "maximum": 300 },
-                        { "type": "NumberSpinner", "name": "TravelDown", "caption": "Fahrzeit runter (ganz auf → ganz zu)", "suffix": " s", "digits": 1, "minimum": 1, "maximum": 300 }
+                        {
+                            "type": "NumberSpinner",
+                            "name": "TravelUp",
+                            "caption": "Fahrzeit hoch (ganz zu → ganz auf)",
+                            "suffix": " s",
+                            "digits": 1,
+                            "minimum": 1,
+                            "maximum": 300
+                        },
+                        {
+                            "type": "NumberSpinner",
+                            "name": "TravelDown",
+                            "caption": "Fahrzeit runter (ganz auf → ganz zu)",
+                            "suffix": " s",
+                            "digits": 1,
+                            "minimum": 1,
+                            "maximum": 300
+                        }
                     ]
                 },
                 {
                     "type": "RowLayout",
                     "items": [
-                        { "type": "Button", "caption": "Fahrzeiten erneut aus der CCU lesen", "onClick": "ROL_ReadTravelTimesFromCCU($id, $LevelVariable);" },
-                        { "type": "Label", "name": "CCUInfo", "caption": "Werden beim Auswählen des Aktors automatisch aus der CCU gelesen (HomeMatic und HomeMatic IP). Danach von Hand änderbar, gespeichert wird mit „Übernehmen“." }
+                        {
+                            "type": "Button",
+                            "caption": "Fahrzeiten erneut aus der CCU lesen",
+                            "onClick": "ROL_ReadTravelTimesFromCCU($id, $LevelVariable);"
+                        },
+                        {
+                            "type": "Label",
+                            "name": "CCUInfo",
+                            "caption": "Werden beim Auswählen des Aktors automatisch aus der CCU gelesen (HomeMatic und HomeMatic IP). Danach von Hand änderbar, gespeichert wird mit „Übernehmen“."
+                        }
                     ]
                 },
                 {
@@ -166,14 +208,6 @@
                         },
                         {
                             "type": "NumberSpinner",
-                            "name": "LockoutPosition",
-                            "caption": "Aussperrschutz",
-                            "suffix": " %",
-                            "minimum": 0,
-                            "maximum": 100
-                        },
-                        {
-                            "type": "NumberSpinner",
                             "name": "StormPosition",
                             "caption": "Sturm",
                             "suffix": " %",
@@ -219,29 +253,60 @@
                 {
                     "type": "Select",
                     "name": "WindowOpenAction",
-                    "caption": "Bei offen",
+                    "caption": "Bei Fenster offen",
                     "options": [
                         {
-                            "caption": "Aussperrschutz (nicht tiefer als Aussperrposition)",
+                            "caption": "Nicht schließen (Position halten, keine Fahrt nach unten)",
                             "value": 0
                         },
                         {
-                            "caption": "Lüftungsposition",
+                            "caption": "Auf Lüftungsposition fahren (nur wenn weiter zu)",
                             "value": 1
+                        },
+                        {
+                            "caption": "Ganz öffnen",
+                            "value": 2
+                        },
+                        {
+                            "caption": "Nichts tun",
+                            "value": 3
                         }
                     ]
                 },
                 {
                     "type": "Select",
                     "name": "WindowTiltAction",
-                    "caption": "Bei gekippt",
+                    "caption": "Bei Fenster gekippt",
                     "options": [
                         {
-                            "caption": "Lüftungsposition",
+                            "caption": "Auf Lüftungsposition fahren (nur wenn weiter zu)",
                             "value": 0
                         },
                         {
-                            "caption": "nichts",
+                            "caption": "Nichts tun",
+                            "value": 1
+                        },
+                        {
+                            "caption": "Nicht schließen (Position halten, keine Fahrt nach unten)",
+                            "value": 2
+                        },
+                        {
+                            "caption": "Ganz öffnen",
+                            "value": 3
+                        }
+                    ]
+                },
+                {
+                    "type": "Select",
+                    "name": "WindowCloseAction",
+                    "caption": "Nach dem Schließen des Fensters",
+                    "options": [
+                        {
+                            "caption": "Zurück auf die jetzt gültige Position (sonst auf die Position vor dem Öffnen)",
+                            "value": 0
+                        },
+                        {
+                            "caption": "Bleiben, bis zum nächsten Wechsel",
                             "value": 1
                         }
                     ]
@@ -348,8 +413,14 @@
                     "name": "SeasonMode",
                     "caption": "Sommer ist",
                     "options": [
-                        { "caption": "Sommerzeit (automatisch: letzter Sonntag im März bis letzter Sonntag im Oktober)", "value": 0 },
-                        { "caption": "eigener Zeitraum (Felder darunter)", "value": 1 }
+                        {
+                            "caption": "Sommerzeit (automatisch: letzter Sonntag im März bis letzter Sonntag im Oktober)",
+                            "value": 0
+                        },
+                        {
+                            "caption": "eigener Zeitraum (Felder darunter)",
+                            "value": 1
+                        }
                     ]
                 },
                 {

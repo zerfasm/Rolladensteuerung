@@ -1,4 +1,4 @@
-# Rollladensteuerung für IP-Symcon (Version 1.25)
+# Rollladensteuerung für IP-Symcon (Version 1.26)
 
 Autor: Zerfasm
 
@@ -51,6 +51,12 @@ Neu in 1.15: Das Bedienfeld rechts zeigt die gewählte Form des Rollladens (Fens
 Neu in 1.16: Fahrzeiten-Lesen für HomeMatic IP verbessert: sucht alle Kanäle des Aktors ab und versteht auch das HmIP-Format Einheit/Wert (*_UNIT / *_VALUE). Wird nichts gefunden, nennt die Meldung die vorhandenen Zeitparameter; alle Werte stehen zusätzlich im Debug-Fenster.
 
 Neu in 1.18: Rollladenpanzer in Mikes gewohnter Optik: weißer Grund mit grauen Lamellen (rgba(130,130,130,0.8), Raster 3 × 5 px).
+
+Neu in 1.26:
+- Fenster offen / gekippt, pro Rollladen wählbar: „Nicht schließen“ (Position halten, keine Fahrt nach unten), „Auf Lüftungsposition fahren“ (nur wenn weiter zu), „Ganz öffnen“, „Nichts tun“. Bisherige Einstellungen bleiben gültig (Aussperrschutz → Nicht schließen, Lüftungsposition → Lüften).
+- Nach dem Schließen des Fensters: „Zurück auf die jetzt gültige Position“ (ohne Automatik-Ziel auf die Stellung vor dem Öffnen) oder „Bleiben bis zum nächsten Wechsel“.
+- Neue Schalter je Rollladen: „Bedienung am Rollladen sperren“ (HomeMatic klassisch über INHIBIT im Aktor, HmIP in Software: nach einer Tasterbedienung fährt der Rollladen sofort zurück) und „Bedienung über Symcon sperren“ (keine Fahrt durch Automatik, Visualisierung, Zentralbefehle; Stopp bleibt möglich).
+- Feld „Aussperrschutz-Position“ entfällt.
 
 Neu in 1.25: HmIP-Fahrzeiten werden richtig in Sekunden umgerechnet. Die Einheit (z. B. 10 ms) wird aus der Auswahlliste der CCU gelesen (getParamsetDescription), z. B. 2391 × 10 ms = 23,91 s.
 

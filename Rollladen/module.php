@@ -51,6 +51,7 @@ class Rollladen extends IPSModule
         $this->RegisterPropertyInteger('WindowType', 1);
         $this->RegisterPropertyInteger('WindowOpenAction', 0);
         $this->RegisterPropertyInteger('WindowTiltAction', 0);
+        $this->RegisterPropertyInteger('WindowCloseAction', 0);
 
         // Beschattung
         $this->RegisterPropertyFloat('AzimuthFrom', 90);
@@ -95,6 +96,11 @@ class Rollladen extends IPSModule
         $this->RegisterAttributeInteger('AutoStatus', 0);
         $this->RegisterAttributeBoolean('StopRefresh', false);
         $this->RegisterAttributeString('CCULevel', '');
+        $this->RegisterAttributeInteger('WindowLast', 0);
+        $this->RegisterAttributeInteger('WindowPrevPos', -1);
+        $this->RegisterAttributeBoolean('WindowMoved', false);
+        $this->RegisterAttributeInteger('LockPos', -1);
+        $this->RegisterAttributeString('LockHow', '');
         $this->RegisterAttributeInteger('CCUFor', 0);
         $this->RegisterAttributeFloat('CCUUp', 0.0);
         $this->RegisterAttributeFloat('CCUDown', 0.0);
@@ -129,11 +135,13 @@ class Rollladen extends IPSModule
         $this->RegisterVariableBoolean('Beschattung', 'Beschattung', 'ROL.Switch', 60);
         $this->RegisterVariableBoolean('HomeofficePlan', 'Homeoffice-Plan nutzen', 'ROL.Switch', 70);
         $this->RegisterVariableBoolean('Handbetrieb', 'Handbetrieb (Sperrzeit)', 'ROL.Switch', 80);
+        $this->RegisterVariableBoolean('SperreLokal', 'Bedienung am Rollladen sperren', 'ROL.Switch', 82);
+        $this->RegisterVariableBoolean('SperreSymcon', 'Bedienung über Symcon sperren', 'ROL.Switch', 84);
         $this->RegisterVariableInteger('Fahrstatus', 'Fahrstatus', 'ROL.Motion', 90);
         $this->RegisterVariableString('Status', 'Status', '', 100);
         $this->RegisterVariableString('Zeiten', 'Fahrzeiten heute', '', 110);
 
-        foreach (['Position', 'Steuerung', 'Automatik', 'AbwesenheitSchliessen', 'AlarmScharfSchliessen', 'Beschattung', 'HomeofficePlan', 'Handbetrieb'] as $ident) {
+        foreach (['Position', 'Steuerung', 'Automatik', 'AbwesenheitSchliessen', 'AlarmScharfSchliessen', 'Beschattung', 'HomeofficePlan', 'Handbetrieb', 'SperreLokal', 'SperreSymcon'] as $ident) {
             $this->EnableAction($ident);
         }
 
@@ -227,8 +235,7 @@ class Rollladen extends IPSModule
             $this->NotifyChange();
         }
         if ($SenderID === $this->ReadPropertyInteger('WindowVariable')) {
-            $this->WriteAttributeInteger('LastTarget', -1);
-            $this->Evaluate();
+            $this->OnWindowChange();
         }
         if ($SenderID === $this->ReadPropertyInteger('UnreachVariable') && $this->ReadFlag($SenderID) === true) {
             $this->SendDebug('Erreichbarkeit', 'UNREACH = true', 0);
@@ -259,6 +266,21 @@ class Rollladen extends IPSModule
                 if (!$Value) {
                     $this->ClearManual();
                 }
+                return;
+            case 'SperreLokal':
+                $this->SetLocalLock((bool) $Value);
+                return;
+            case 'SperreSymcon':
+                $this->SetValue('SperreSymcon', (bool) $Value);
+                $this->Log($Value ? 'Bedienung über Symcon gesperrt' : 'Bedienung über Symcon freigegeben', 'Schalter', 'Bedienung', 'erreicht', 'Planwechsel');
+                if ($Value) {
+                    $this->ClearPending();
+                    $this->SetStatusText('Bedienung über Symcon gesperrt');
+                } else {
+                    $this->WriteAttributeInteger('LastTarget', -1);
+                    $this->Evaluate();
+                }
+                $this->NotifyChange();
                 return;
             case 'Visu':
                 $cmd = json_decode((string) $Value, true);
@@ -669,7 +691,7 @@ class Rollladen extends IPSModule
             default:
                 if (strpos($Cmd, 'toggle:') === 0) {
                     $ident = substr($Cmd, 7);
-                    if (in_array($ident, ['Automatik', 'AbwesenheitSchliessen', 'AlarmScharfSchliessen', 'Beschattung', 'HomeofficePlan'], true)) {
+                    if (in_array($ident, ['Automatik', 'AbwesenheitSchliessen', 'AlarmScharfSchliessen', 'Beschattung', 'HomeofficePlan', 'SperreLokal', 'SperreSymcon'], true)) {
                         $this->RequestAction($ident, !$this->GetValue($ident));
                     }
                 }
@@ -685,15 +707,12 @@ class Rollladen extends IPSModule
             return;
         }
         $target = ['up' => 100, 'down' => 0, 'vent' => $this->ReadPropertyInteger('VentPosition')][$Cmd] ?? null;
-        if ($target === null) {
+        if ($target === null || $this->GetValue('SperreSymcon')) {
             return;
         }
         $reason = ['up' => 'Alle auf', 'down' => 'Alle ab', 'vent' => 'Alle lüften'][$Cmd];
-        // Aussperrschutz gilt auch für Zentralbefehle
-        if ($this->WindowState() === 2 && $this->ReadPropertyInteger('WindowOpenAction') === 0 && $target < $this->ReadPropertyInteger('LockoutPosition')) {
-            $target = $this->ReadPropertyInteger('LockoutPosition');
-            $reason = 'Aussperrschutz';
-        }
+        // Fenster-Regel gilt auch für Zentralbefehle
+        [$target, $reason] = $this->ApplyWindowRule($target, $reason, false);
         $this->StartManual();
         $this->WriteAttributeInteger('LastTarget', $target);
         $this->WriteAttributeString('LastReason', $reason);
@@ -843,9 +862,6 @@ class Rollladen extends IPSModule
     /** @return array [?int Ziel, string Grund, bool Sicherheitsfahrt] */
     private function Decide(array $s, array $dayInfo): array
     {
-        $window = $this->WindowState();
-        $openAction = $this->ReadPropertyInteger('WindowOpenAction');
-        $lockout = $window === 2 && $openAction === 0;
 
         if (!empty($s['alarm'])) {
             return [100, 'Alarm ausgelöst', true];
@@ -872,11 +888,14 @@ class Rollladen extends IPSModule
             $noVent = true;
         } elseif ($this->ManualActive()) {
             $reason = $this->ManualText();
-            // Aussperrschutz gilt auch im Handbetrieb, wenn der Rollladen zu tief steht
+            // Fenster offen/gekippt gilt auch im Handbetrieb (Lüften bzw. ganz öffnen, nur nach oben)
+            $mode = $this->WindowMode();
             $pos = $this->CurrentPosition();
-            $lockPos = $this->ReadPropertyInteger('LockoutPosition');
-            if ($lockout && $pos !== null && $pos < $lockPos) {
-                return [$lockPos, 'Aussperrschutz', true];
+            if ($pos !== null && in_array($mode, ['vent', 'open'], true)) {
+                [$t, $r] = $this->ApplyWindowRule($pos, $reason, false);
+                if ($t > $pos + 1) {
+                    return [$t, $r, true];
+                }
             }
             return [null, $reason, false];
         } elseif (!empty($s['absent']) && $this->GetValue('AbwesenheitSchliessen')) {
@@ -912,25 +931,12 @@ class Rollladen extends IPSModule
             }
         }
 
-        // Begrenzung Lüften: nicht tiefer als Lüftungsposition
-        $vent = ($window === 1 && $this->ReadPropertyInteger('WindowTiltAction') === 0) || ($window === 2 && $openAction === 1);
-        if ($vent && !$noVent) {
-            $vp = $this->ReadPropertyInteger('VentPosition');
-            if ($target < $vp) {
-                $target = $vp;
-                $reason = 'Lüften (Fenster ' . ($window === 1 ? 'gekippt' : 'offen') . ')';
-            }
+        // Fenster-Regel immer zuletzt
+        [$t2, $r2] = $this->ApplyWindowRule($target, $reason, $noVent);
+        if ($t2 !== $target || $r2 !== $reason) {
+            $safety = $safety || $r2 === 'Aussperrschutz' || $r2 === 'Fenster offen: ganz öffnen';
         }
-        // Begrenzung Aussperrschutz: immer zuletzt
-        if ($lockout) {
-            $lp = $this->ReadPropertyInteger('LockoutPosition');
-            if ($target < $lp) {
-                $target = $lp;
-                $reason = 'Aussperrschutz';
-                $safety = true;
-            }
-        }
-        return [$target, $reason, $safety];
+        return [$t2, $r2, $safety];
     }
 
     /** Beschattung mit Verzögerung: '' | 'shade' | 'heat'. */
@@ -1133,6 +1139,11 @@ class Rollladen extends IPSModule
 
     private function ManualMove(int $target, string $reason, string $source)
     {
+        if ($this->GetValue('SperreSymcon')) {
+            $this->SetStatusText('Bedienung über Symcon gesperrt');
+            $this->NotifyChange();
+            return;
+        }
         $target = max(0, min(100, $target));
         $this->ClearPending();
         $this->StartManual();
@@ -1212,8 +1223,21 @@ class Rollladen extends IPSModule
         return (float) ($v > 0 ? $v : max(3, $this->ReadPropertyInteger('TravelTime')));
     }
 
-    private function Drive(int $target, string $reason, string $source)
+    private function Drive(int $target, string $reason, string $source, bool $internal = false)
     {
+        if (!$internal && $this->GetValue('SperreSymcon')) {
+            $this->SendDebug('Fahrt', 'Bedienung über Symcon gesperrt, keine Fahrt auf ' . $target . ' % (' . $reason . ')', 0);
+            $this->SetStatusText('Bedienung über Symcon gesperrt');
+            return;
+        }
+        // Fahrt wegen offenem Fenster merken (für „nach dem Schließen zurück“)
+        $winReason = in_array($reason, ['Aussperrschutz', 'Fenster offen: ganz öffnen'], true) || strpos($reason, 'Lüften (Fenster') === 0;
+        if ($winReason && $this->WindowState() > 0) {
+            $this->WriteAttributeBoolean('WindowMoved', true);
+        }
+        if (!$winReason && $source !== 'Lokale Sperre') {
+            $this->WriteAttributeInteger('LockPos', $target);
+        }
         $levelID = $this->ReadPropertyInteger('LevelVariable');
         if (!$this->VarOk($levelID)) {
             $this->SetStatusText('Keine Positionsvariable');
@@ -1328,6 +1352,10 @@ class Rollladen extends IPSModule
             }
         } elseif ($target < 0 && $since > $window && abs($pos - $old) >= 3 && $this->ReadPropertyBoolean('ManualDetect')) {
             // Bewegung ohne Befehl des Moduls: Hand am Taster
+            if ($this->LocalLockRevert()) {
+                $this->NotifyChange();
+                return;
+            }
             $this->StartManual();
             $this->WriteAttributeInteger('LastTarget', $pos);
             $this->Log('auf ' . $pos . ' % gefahren', 'Hand am Taster', 'Wandtaster', 'erreicht', 'Fahrten');
@@ -1336,6 +1364,143 @@ class Rollladen extends IPSModule
         $this->NotifyChange();
     }
 
+
+
+    // ------------------------------------------------------------------
+    // Fenster offen / gekippt
+    // ------------------------------------------------------------------
+
+    /**
+     * Was bei offenem/gekipptem Fenster gilt: 'none', 'hold' (nicht schließen), 'vent' (auf Lüften), 'open' (ganz öffnen).
+     * WindowOpenAction: 0 nicht schließen, 1 Lüften, 2 ganz öffnen, 3 nichts tun.
+     * WindowTiltAction: 0 Lüften, 1 nichts tun, 2 nicht schließen, 3 ganz öffnen.
+     */
+    private function WindowMode(): string
+    {
+        $w = $this->WindowState();
+        if ($w === 2) {
+            return ['hold', 'vent', 'open', 'none'][$this->ReadPropertyInteger('WindowOpenAction')] ?? 'hold';
+        }
+        if ($w === 1) {
+            return ['vent', 'none', 'hold', 'open'][$this->ReadPropertyInteger('WindowTiltAction')] ?? 'none';
+        }
+        return 'none';
+    }
+
+    /** Wendet die Fenster-Regel auf ein Ziel an. @return array [Ziel, Grund] */
+    private function ApplyWindowRule(int $target, string $reason, bool $noVent): array
+    {
+        $mode = $this->WindowMode();
+        $label = $this->WindowState() === 1 ? 'gekippt' : 'offen';
+        if ($mode === 'open' && $target < 100) {
+            return [100, 'Fenster offen: ganz öffnen'];
+        }
+        if ($mode === 'vent' && !$noVent) {
+            $vp = $this->ReadPropertyInteger('VentPosition');
+            if ($target < $vp) {
+                return [$vp, 'Lüften (Fenster ' . $label . ')'];
+            }
+        }
+        if ($mode === 'hold') {
+            // nicht schließen: keine Fahrt nach unten, Position halten
+            $pos = $this->CurrentPosition();
+            if ($pos !== null && $target < $pos) {
+                return [$pos, 'Aussperrschutz'];
+            }
+        }
+        return [$target, $reason];
+    }
+
+    private function OnWindowChange()
+    {
+        $now = $this->WindowState();
+        $before = $this->ReadAttributeInteger('WindowLast');
+        $this->WriteAttributeInteger('WindowLast', $now);
+        if ($before === 0 && $now > 0) {
+            // Fenster wird geöffnet: Stellung davor merken
+            $this->WriteAttributeInteger('WindowPrevPos', $this->CurrentPosition() ?? -1);
+            $this->WriteAttributeBoolean('WindowMoved', false);
+        }
+        if ($before > 0 && $now === 0) {
+            $moved = $this->ReadAttributeBoolean('WindowMoved');
+            $prev = $this->ReadAttributeInteger('WindowPrevPos');
+            $this->WriteAttributeBoolean('WindowMoved', false);
+            $this->WriteAttributeInteger('WindowPrevPos', -1);
+            if ($this->ReadPropertyInteger('WindowCloseAction') === 1) {
+                // bleiben: aktuelles Ziel als erledigt merken, erst der nächste Wechsel fährt wieder
+                $state = $this->ControllerState();
+                if ($state !== null) {
+                    [$t, $r] = $this->Decide($state, $this->DayFor($state));
+                    if ($t !== null) {
+                        $this->WriteAttributeInteger('LastTarget', $t);
+                        $this->WriteAttributeString('LastReason', $r);
+                    }
+                }
+                $this->SetStatusText('Fenster geschlossen, Rollladen bleibt');
+                return;
+            }
+            // zurück: Automatik bestimmt die jetzt gültige Position; ohne Automatik-Ziel auf die Stellung vor dem Öffnen
+            $this->WriteAttributeInteger('LastTarget', -1);
+            $this->Evaluate();
+            $pos = $this->CurrentPosition();
+            if ($moved && $prev >= 0 && $this->ReadAttributeInteger('LastTarget') === -1 && $pos !== null && abs($pos - $prev) > 1) {
+                $this->Drive($prev, 'Fenster geschlossen: zurück', 'Fenster');
+            }
+            return;
+        }
+        $this->WriteAttributeInteger('LastTarget', -1);
+        $this->Evaluate();
+    }
+
+    // ------------------------------------------------------------------
+    // Sperren
+    // ------------------------------------------------------------------
+
+    /**
+     * Bedienung am Rollladen sperren. HomeMatic klassisch: Datenpunkt INHIBIT im Aktor (sperrt Taster und direkte
+     * Verknüpfungen, die CCU darf weiter fahren). HmIP kennt kein INHIBIT: dann sperrt das Modul in Software und fährt
+     * nach einer Tasterbedienung sofort zurück.
+     */
+    private function SetLocalLock(bool $on)
+    {
+        $this->SetValue('SperreLokal', $on);
+        $levelID = $this->ReadPropertyInteger('LevelVariable');
+        $how = 'Software (fährt nach Tasterbedienung zurück)';
+        if ($this->VarOk($levelID)) {
+            $parent = IPS_GetParent($levelID);
+            $conf = $this->IsHomeMatic($parent) ? (json_decode(IPS_GetConfiguration($parent), true) ?: []) : [];
+            if ($conf && (int) $this->ConfigValue($conf, ['Protocol']) !== 2 && function_exists('HM_WriteValueBoolean')) {
+                $err = $this->Capture(function () use ($parent, $on) {
+                    return HM_WriteValueBoolean($parent, 'INHIBIT', $on);
+                });
+                if ($err === '') {
+                    $how = 'im Aktor (INHIBIT)';
+                } else {
+                    $this->SendDebug('Sperre', 'INHIBIT nicht möglich: ' . $err, 0);
+                }
+            }
+        }
+        if ($on) {
+            $this->WriteAttributeInteger('LockPos', $this->CurrentPosition() ?? -1);
+        }
+        $this->WriteAttributeString('LockHow', $how);
+        $this->Log($on ? 'Bedienung am Rollladen gesperrt' : 'Bedienung am Rollladen freigegeben', $how, 'Bedienung', 'erreicht', 'Planwechsel');
+        $this->NotifyChange();
+    }
+
+    /** Software-Sperre: Bewegung ohne Befehl des Moduls rückgängig machen. */
+    private function LocalLockRevert()
+    {
+        if (!$this->GetValue('SperreLokal') || strpos($this->ReadAttributeString('LockHow'), 'INHIBIT') !== false) {
+            return false;
+        }
+        $back = $this->ReadAttributeInteger('LockPos');
+        if ($back >= 0) {
+            $this->Drive($back, 'Tastersperre: zurück', 'Lokale Sperre', true);
+        }
+        $this->Log('Tasterbedienung verhindert', 'Bedienung am Rollladen gesperrt', 'Wandtaster', 'erreicht', 'Fahrten');
+        return true;
+    }
 
     // ------------------------------------------------------------------
     // Anzeige-Bewegung
@@ -1425,6 +1590,9 @@ class Rollladen extends IPSModule
         $m = $this->Motion();
         $running = $this->MotionRunning($m);
         if (in_array($a, [1, 2], true)) {
+            if (!$running && $this->LocalLockRevert()) {
+                return;
+            }
             if (!$running) {
                 // Fahrt ohne Befehl des Moduls (Wandtaster): Bewegung schätzen, bis die CCU die Position meldet
                 $from = $this->EstimatedPosition();
@@ -1747,7 +1915,9 @@ class Rollladen extends IPSModule
                 ['key' => 'AbwesenheitSchliessen', 'label' => 'Bei Abwesenheit schließen', 'on' => (bool) $this->GetValue('AbwesenheitSchliessen')],
                 ['key' => 'AlarmScharfSchliessen', 'label' => 'Bei Alarm scharf schließen', 'on' => (bool) $this->GetValue('AlarmScharfSchliessen')],
                 ['key' => 'Beschattung', 'label' => 'Beschattung', 'on' => (bool) $this->GetValue('Beschattung')],
-                ['key' => 'HomeofficePlan', 'label' => 'Homeoffice-Plan nutzen', 'on' => (bool) $this->GetValue('HomeofficePlan')]
+                ['key' => 'HomeofficePlan', 'label' => 'Homeoffice-Plan nutzen', 'on' => (bool) $this->GetValue('HomeofficePlan')],
+                ['key' => 'SperreLokal', 'label' => 'Bedienung am Rollladen sperren', 'on' => (bool) $this->GetValue('SperreLokal')],
+                ['key' => 'SperreSymcon', 'label' => 'Bedienung über Symcon sperren', 'on' => (bool) $this->GetValue('SperreSymcon')]
             ]
         ];
         if ($withLog) {
