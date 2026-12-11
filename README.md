@@ -1,4 +1,4 @@
-# Rollladensteuerung für IP-Symcon (Version 1.22)
+# Rollladensteuerung für IP-Symcon (Version 1.23)
 
 Autor: Zerfasm
 
@@ -51,6 +51,8 @@ Neu in 1.15: Das Bedienfeld rechts zeigt die gewählte Form des Rollladens (Fens
 Neu in 1.16: Fahrzeiten-Lesen für HomeMatic IP verbessert: sucht alle Kanäle des Aktors ab und versteht auch das HmIP-Format Einheit/Wert (*_UNIT / *_VALUE). Wird nichts gefunden, nennt die Meldung die vorhandenen Zeitparameter; alle Werte stehen zusätzlich im Debug-Fenster.
 
 Neu in 1.18: Rollladenpanzer in Mikes gewohnter Optik: weißer Grund mit grauen Lamellen (rgba(130,130,130,0.8), Raster 3 × 5 px).
+
+Neu in 1.23: Nach Stopp, Fahrtende und wenn der Aktor „steht“ meldet (ACTIVITY_STATE), liest das Modul die Ist-Position direkt per XML-RPC aus der CCU (HmIP: LEVEL im Kanal 3, sonst eigener Kanal), weil Symcon bei HmIP im Kanal 4 nur das Ziel hält. Benötigt die CCU-Adresse im HomeMatic Socket (wie das Lesen der Fahrzeiten).
 
 Neu in 1.22: Stopp während der Fahrt zeigt die Stelle, an der der Rollladen steht (HmIP und HomeMatic). Ein LEVEL-Update mit dem alten Wert (Ziel aus „Status emulieren“ bzw. HmIP-Kanal 4) zählt nach dem Stopp nicht mehr als Ist-Stellung; 3 s nach dem Stopp wird die Ist-Position bei der CCU abgefragt (HM_RequestStatus). Bei HmIP wird ohne eingetragene Rückmeldung automatisch LEVEL aus dem Kanal davor (Kanal 3) genommen, falls diese Instanz in Symcon angelegt ist.
 

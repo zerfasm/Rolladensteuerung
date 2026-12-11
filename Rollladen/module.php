@@ -94,6 +94,7 @@ class Rollladen extends IPSModule
         $this->RegisterAttributeFloat('FeedbackAt', 0.0);
         $this->RegisterAttributeInteger('AutoStatus', 0);
         $this->RegisterAttributeBoolean('StopRefresh', false);
+        $this->RegisterAttributeString('CCULevel', '');
         $this->RegisterAttributeInteger('CCUFor', 0);
         $this->RegisterAttributeFloat('CCUUp', 0.0);
         $this->RegisterAttributeFloat('CCUDown', 0.0);
@@ -497,6 +498,12 @@ class Rollladen extends IPSModule
             return ['__error' => 'CCU meldet Fehler für diesen Kanal'];
         }
         $out = [];
+        $single = $doc->xpath('//params/param/value') ?: [];
+        if ($single && !isset($single[0]->struct)) {
+            $v = $single[0];
+            $out['__value'] = isset($v->double) ? (float) $v->double : (isset($v->i4) ? (int) $v->i4 : (isset($v->int) ? (int) $v->int : (string) $v));
+            return $out;
+        }
         foreach ($doc->xpath('//params/param/value/struct/member') ?: [] as $member) {
             $name = (string) $member->name;
             $val = $member->value;
@@ -663,10 +670,9 @@ class Rollladen extends IPSModule
     public function MoveCheck()
     {
         $this->SetTimerInterval('MoveCheck', 0);
-        if ($this->ReadAttributeBoolean('StopRefresh')) {
-            $this->WriteAttributeBoolean('StopRefresh', false);
-            $this->RefreshFeedback();
-        }
+        // nach Stopp und am Ende jeder Fahrt die echte Stellung aus der CCU holen
+        $this->WriteAttributeBoolean('StopRefresh', false);
+        $this->RefreshFeedback();
         if (!$this->VarOk($this->ReadPropertyInteger('ActivityVariable'))) {
             $this->SetValue('Fahrstatus', 0);
         }
@@ -1114,6 +1120,7 @@ class Rollladen extends IPSModule
         $durF = $this->TravelSeconds($target >= $fromF) * abs($target - $fromF) / 100;
         $duration = (int) ceil($durF);
         $this->SetMotion($fromF, $target, $durF, false);
+        $this->WriteAttributeString('CCULevel', ''); // neue Fahrt: alte CCU-Ist-Position gilt nicht mehr
         // vor dem Senden merken, damit eine schnelle Rückmeldung nicht als Handbedienung gilt
         $this->WriteAttributeInteger('CommandTime', time());
         $this->WriteAttributeInteger('CommandTarget', $target);
@@ -1314,6 +1321,10 @@ class Rollladen extends IPSModule
             }
             return;
         }
+        if (microtime(true) - $m['start'] < 600) {
+            // Aktor steht: in 2 s die echte Stellung aus der CCU holen
+            $this->SetTimerInterval('MoveCheck', 2000);
+        }
         if ($running && microtime(true) - $m['start'] > 2) {
             // Aktor steht schon: Anzeige anhalten (echte Rückmeldung, falls schon da, sonst Schätzung)
             $fb = $this->CurrentPosition();
@@ -1418,9 +1429,66 @@ class Rollladen extends IPSModule
         return 0;
     }
 
-    /** Ist-Position bei der CCU nachfragen (nach Stopp). */
+    /**
+     * Ist-Position direkt per XML-RPC aus der CCU lesen (HmIP: Kanal 3 bzw. Kanal davor, sonst eigener Kanal).
+     * Nötig, weil Symcon bei HmIP im Kanal 4 nur das Ziel hält und nach einem Stopp nicht aktualisiert.
+     */
+    private function ReadCCUPosition(): ?int
+    {
+        $levelID = $this->ReadPropertyInteger('LevelVariable');
+        if (!$this->VarOk($levelID) || $this->ReadPropertyInteger('DeviceType') === 2) {
+            return null;
+        }
+        $device = IPS_GetParent($levelID);
+        if (!$this->IsHomeMatic($device)) {
+            return null;
+        }
+        $dev = json_decode(IPS_GetConfiguration($device), true) ?: [];
+        $address = (string) $this->ConfigValue($dev, ['Address']);
+        $protocol = (int) $this->ConfigValue($dev, ['Protocol']);
+        $socket = IPS_GetInstance($device)['ConnectionID'] ?? 0;
+        if ($address === '' || $socket <= 0) {
+            return null;
+        }
+        $sock = json_decode(IPS_GetConfiguration($socket), true) ?: [];
+        $host = (string) $this->ConfigValue($sock, ['Host', 'IPAddress', 'IP']);
+        if ($host === '') {
+            return null;
+        }
+        $user = (string) $this->ConfigValue($sock, ['Username', 'User']);
+        $pass = (string) $this->ConfigValue($sock, ['Password']);
+        $ssl = (bool) $this->ConfigValue($sock, ['UseSSL', 'SSL']);
+        $ports = [0 => [2001, 42001], 1 => [2000, 42000], 2 => [2010, 42010]][$protocol] ?? [2001, 42001];
+        $url = ($ssl ? 'https' : 'http') . '://' . $host . ':' . ($ssl ? $ports[1] : $ports[0]) . '/';
+        $candidates = [];
+        if ($protocol === 2 && preg_match('/^(.+):(\d+)$/', $address, $m) && (int) $m[2] >= 2) {
+            $candidates[] = $m[1] . ':' . ((int) $m[2] - 1);
+        }
+        $candidates[] = $address;
+        foreach ($candidates as $a) {
+            $r = $this->XmlRpc($url, $user, $pass, 'getValue', [$a, 'LEVEL']);
+            if (isset($r['__value']) && is_numeric($r['__value'])) {
+                $pos = (int) round(max(0, min(100, (float) $r['__value'] * 100)));
+                $this->SendDebug('CCU', 'Ist-Position ' . $a . ' LEVEL = ' . $r['__value'] . ' → ' . $pos . ' %', 0);
+                return $pos;
+            }
+            $this->SendDebug('CCU', 'getValue ' . $a . ' LEVEL: ' . ($r['__error'] ?? 'keine Zahl'), 0);
+        }
+        return null;
+    }
+
+    /** Ist-Position bei der CCU nachfragen (nach Stopp und am Fahrtende). */
     private function RefreshFeedback()
     {
+        $pos = $this->ReadCCUPosition();
+        if ($pos !== null) {
+            $raw = $this->ReadNumber($this->FeedbackVariable());
+            $this->WriteAttributeString('CCULevel', json_encode(['pos' => $pos, 'raw' => $raw, 'at' => time()]));
+            $this->WriteAttributeFloat('FeedbackAt', microtime(true));
+            $this->SetValue('Position', $pos);
+            $this->NotifyChange();
+            return;
+        }
         $fb = $this->FeedbackVariable();
         if (!$this->VarOk($fb)) {
             return;
@@ -1448,6 +1516,11 @@ class Rollladen extends IPSModule
         $raw = $this->ReadNumber($this->FeedbackVariable());
         if ($raw === null) {
             return null;
+        }
+        // direkt aus der CCU gelesene Ist-Position gilt, solange sich die Symcon-Variable nicht geändert hat
+        $ccu = json_decode($this->ReadAttributeString('CCULevel'), true);
+        if (is_array($ccu) && isset($ccu['pos'], $ccu['raw']) && abs((float) $ccu['raw'] - $raw) < 0.001) {
+            return (int) $ccu['pos'];
         }
         [$open, $closed] = $this->RawRange();
         if ($open == $closed) {
