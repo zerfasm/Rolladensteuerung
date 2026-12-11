@@ -29,7 +29,9 @@ class Rollladen extends IPSModule
         $this->RegisterPropertyInteger('UnreachVariable', 0);
         $this->RegisterPropertyFloat('RawOpen', 1.0);
         $this->RegisterPropertyFloat('RawClosed', 0.0);
-        $this->RegisterPropertyInteger('TravelTime', 25);
+        $this->RegisterPropertyInteger('TravelTime', 25); // alt, nur noch zur Übernahme in die beiden neuen Felder
+        $this->RegisterPropertyInteger('TravelTimeUp', 0);
+        $this->RegisterPropertyInteger('TravelTimeDown', 0);
 
         // Positionen (100 = offen)
         $this->RegisterPropertyInteger('DayPosition', 100);
@@ -431,7 +433,27 @@ class Rollladen extends IPSModule
 
     public function GetConfigurationForm()
     {
-        return file_get_contents(__DIR__ . '/form.json');
+        $json = file_get_contents(__DIR__ . '/form.json');
+        // Noch nicht gesetzte Fahrzeiten mit dem bisherigen Einzelwert vorbelegen
+        $form = json_decode($json, true);
+        if (!is_array($form)) {
+            return $json;
+        }
+        $fill = function (array &$items) use (&$fill) {
+            foreach ($items as &$el) {
+                $n = $el['name'] ?? '';
+                if (($n === 'TravelTimeUp' || $n === 'TravelTimeDown') && $this->ReadPropertyInteger($n) <= 0) {
+                    $el['value'] = $this->TravelSeconds($n === 'TravelTimeUp');
+                }
+                foreach (['items'] as $k) {
+                    if (isset($el[$k]) && is_array($el[$k])) {
+                        $fill($el[$k]);
+                    }
+                }
+            }
+        };
+        $fill($form['elements']);
+        return json_encode($form);
     }
 
     public function GetVisualizationTile()
@@ -793,6 +815,13 @@ class Rollladen extends IPSModule
         $this->WriteAttributeString('Pending', '');
     }
 
+    /** Richtwert der Fahrzeit für eine komplette Fahrt in der jeweiligen Richtung (Sekunden). */
+    private function TravelSeconds(bool $up): int
+    {
+        $v = $this->ReadPropertyInteger($up ? 'TravelTimeUp' : 'TravelTimeDown');
+        return $v > 0 ? $v : max(3, $this->ReadPropertyInteger('TravelTime'));
+    }
+
     private function Drive(int $target, string $reason, string $source)
     {
         $levelID = $this->ReadPropertyInteger('LevelVariable');
@@ -808,7 +837,7 @@ class Rollladen extends IPSModule
             $this->Log('Warnung', 'CCU meldet Aktor nicht erreichbar (UNREACH), Befehl trotzdem gesendet', $source, 'Warnung', 'Fehler');
         }
         $from = $this->CurrentPosition() ?? $target;
-        $duration = (int) ceil($this->ReadPropertyInteger('TravelTime') * abs($target - $from) / 100);
+        $duration = (int) ceil($this->TravelSeconds($target >= $from) * abs($target - $from) / 100);
         // vor dem Senden merken, damit eine schnelle Rückmeldung nicht als Handbedienung gilt
         $this->WriteAttributeInteger('CommandTime', time());
         $this->WriteAttributeInteger('CommandTarget', $target);

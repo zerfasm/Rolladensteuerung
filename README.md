@@ -1,4 +1,4 @@
-# Rollladensteuerung für IP-Symcon (Version 1.7)
+# Rollladensteuerung für IP-Symcon (Version 1.8)
 
 Autor: Zerfasm
 
@@ -31,6 +31,8 @@ Neu in 1.5.5: „Letzte Ereignisse“ sitzt direkt unter den Schaltern und reich
 Neu in 1.6: Eigene Variable **„Rollladen-Protokoll“** unter der Zentrale. Sie zeigt nur die Protokolltabelle mit allen Filtern und lässt sich getrennt von der Übersicht in der Visualisierung anzeigen.
 
 Neu in 1.7: Design der Übersicht wählbar (Zentrale › Funk, Protokoll, Meldungen): **Hell** (Standard, weißer Hintergrund), **Dunkel** oder **Automatisch** nach Einstellung des Geräts.
+
+Neu in 1.8: Fahrzeit getrennt für hoch und runter, umbenannt in „Fahrzeiten für Anzeige und Überwachung“ (nur Richtwerte, die echte Fahrzeit bleibt im Aktor). Der bisherige Wert wird für beide Richtungen übernommen.
 
 Neu in 1.1: Öffnen und Schließen pro Rollladen nach Zentrale, Wochenplan, Sonnenaufgang/-untergang mit Versatz oder Kombination; Sommer/Winter-Umschaltung; optionale eigene Wochenpläne pro Rollladen.
 
@@ -98,7 +100,7 @@ Voraussetzung: IP-Symcon ab 7.1 (Kachel-Visualisierung mit HTML-SDK), getestet f
 | HomeMatic IP, z. B. HmIP-BROLL / HmIP-FROLL | Kanal 4 › LEVEL | Kanal 3 › LEVEL | Kanal 3 › ACTIVITY_STATE | leer lassen (STOP der Instanz) |
 
    - **Erreichbarkeit:** optional `UNREACH` aus Kanal 0 (Wartungskanal) für die Fehlerüberwachung.
-   - **Fahrzeit:** einmal stoppen, wie lange der Rollladen von ganz offen bis ganz zu braucht. Sie steuert Animation, Staffelung und Fehlerprüfung.
+   - **Fahrzeiten für Anzeige und Überwachung (hoch / runter):** ungefähre Dauer einer kompletten Fahrt in jede Richtung. Das sind nur Richtwerte für Animation, Fehlererkennung und Tastererkennung. Die echte Fahrzeit bleibt im Aktor eingestellt und wird vom Modul nicht verändert.
    - Andere Aktoren: Gerätetyp „Benutzerdefiniert“ und Rohwert bei offen/zu eintragen (z. B. 100 / 0).
 4. **Positionen:** Tag, Nacht, Beschattung, Hitzeschutz, Lüftung, Aussperrschutz, Sturm, Abwesenheit (jeweils 100 % = offen).
 5. **Fenster und Tür:** Kontakt (HmIP-SWDO, Wert > 0 = offen) oder Drehgriff (HmIP-SRH / HM-Sec-RHS: 0 = zu, 1 = gekippt, 2 = offen). Bei offen: Aussperrschutz oder Lüftung, bei gekippt: Lüftung oder nichts.
@@ -207,4 +209,4 @@ Hier findest du es:
 - **Funk-Last:** Automatik- und Zentralfahrten werden nach der eingestellten Reihenfolge gestaffelt. Ist die Duty-Cycle-Variable über dem Grenzwert, werden Komfortfahrten zurückgestellt; Alarm, Sturm und Aussperrschutz fahren immer sofort.
 - **Ferien online:** Die Schulferien kommen von openholidaysapi.org (täglich, ohne Anmeldung). Ohne Internet greifen die eigene Ferienliste und der Schalter „Ferien (manuell)“.
 - **Handbedienung am Taster** wird erkannt, wenn sich die Position ändert, ohne dass das Modul gerade gefahren ist. Danach gilt die Sperrzeit.
-- **Fehlerüberwachung:** Nach Ablauf der Fahrzeit + 10 s wird geprüft, ob die Position erreicht wurde (Toleranz 4 %). Fehler erscheinen im Status, im Protokoll und als Push.
+- **Fehlerüberwachung:** Nach Ablauf der Fahrzeit (je Richtung) + 10 s wird geprüft, ob die Position erreicht wurde (Toleranz 4 %). Fehler erscheinen im Status, im Protokoll und als Push.

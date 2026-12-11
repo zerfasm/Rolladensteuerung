@@ -58,12 +58,15 @@
                     "caption": "Erreichbarkeit (optional: UNREACH aus Kanal 0, nicht STICKY_UNREACH; nur Warnung, sperrt keine Fahrt)"
                 },
                 {
-                    "type": "NumberSpinner",
-                    "name": "TravelTime",
-                    "caption": "Fahrzeit ganz auf bis ganz zu",
-                    "suffix": " s",
-                    "minimum": 3,
-                    "maximum": 300
+                    "type": "Label",
+                    "caption": "Fahrzeiten für Anzeige und Überwachung: nur Richtwerte für die Animation, die Fehlererkennung und die Tastererkennung. Die echte Fahrzeit stellst du weiterhin im Aktor ein."
+                },
+                {
+                    "type": "RowLayout",
+                    "items": [
+                        { "type": "NumberSpinner", "name": "TravelTimeUp", "caption": "Fahrzeit hoch (ganz zu → ganz auf)", "suffix": " s", "minimum": 3, "maximum": 300 },
+                        { "type": "NumberSpinner", "name": "TravelTimeDown", "caption": "Fahrzeit runter (ganz auf → ganz zu)", "suffix": " s", "minimum": 3, "maximum": 300 }
+                    ]
                 },
                 {
                     "type": "Label",
