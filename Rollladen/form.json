@@ -508,6 +508,50 @@
                     "caption": "Bereich, in dem die Sonne auf dieses Fenster scheint (Azimut 90° = Ost, 180° = Süd, 270° = West)."
                 },
                 {
+                    "type": "Select",
+                    "name": "Orientation",
+                    "caption": "Fensterausrichtung (füllt Azimut von/bis, ±45°)",
+                    "onChange": "ROL_ApplyOrientation($id, $Orientation);",
+                    "options": [
+                        {
+                            "caption": "Manuell",
+                            "value": 0
+                        },
+                        {
+                            "caption": "Nord",
+                            "value": 1
+                        },
+                        {
+                            "caption": "Nord-Ost",
+                            "value": 2
+                        },
+                        {
+                            "caption": "Ost",
+                            "value": 3
+                        },
+                        {
+                            "caption": "Süd-Ost",
+                            "value": 4
+                        },
+                        {
+                            "caption": "Süd",
+                            "value": 5
+                        },
+                        {
+                            "caption": "Süd-West",
+                            "value": 6
+                        },
+                        {
+                            "caption": "West",
+                            "value": 7
+                        },
+                        {
+                            "caption": "Nord-West",
+                            "value": 8
+                        }
+                    ]
+                },
+                {
                     "type": "RowLayout",
                     "items": [
                         {

@@ -56,6 +56,7 @@ class Rollladen extends IPSModule
         // Beschattung
         $this->RegisterPropertyFloat('AzimuthFrom', 90);
         $this->RegisterPropertyFloat('AzimuthTo', 270);
+        $this->RegisterPropertyInteger('Orientation', 0);
         $this->RegisterPropertyFloat('ElevationMin', 5);
         $this->RegisterPropertyFloat('ElevationMax', 90);
         $this->RegisterPropertyInteger('BrightnessVariable', 0);
@@ -298,6 +299,18 @@ class Rollladen extends IPSModule
     // ------------------------------------------------------------------
     // Öffentliche Funktionen
     // ------------------------------------------------------------------
+
+    /** Fensterausrichtung gewählt: Azimut von/bis im Formular vorbelegen (±45°), danach von Hand änderbar. */
+    public function ApplyOrientation(int $Orientation)
+    {
+        // 1 Nord, 2 Nord-Ost, 3 Ost, 4 Süd-Ost, 5 Süd, 6 Süd-West, 7 West, 8 Nord-West
+        $ranges = [1 => [315, 45], 2 => [0, 90], 3 => [45, 135], 4 => [90, 180], 5 => [135, 225], 6 => [180, 270], 7 => [225, 315], 8 => [270, 360]];
+        if (!isset($ranges[$Orientation])) {
+            return; // Manuell: eigene Werte bleiben
+        }
+        $this->UpdateFormField('AzimuthFrom', 'value', $ranges[$Orientation][0]);
+        $this->UpdateFormField('AzimuthTo', 'value', $ranges[$Orientation][1]);
+    }
 
     public function MoveTo(int $Position)
     {

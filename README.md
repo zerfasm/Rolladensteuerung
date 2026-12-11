@@ -1,4 +1,4 @@
-# Rollladensteuerung für IP-Symcon (Version 1.26)
+# Rollladensteuerung für IP-Symcon (Version 1.27)
 
 Autor: Zerfasm
 
@@ -51,6 +51,8 @@ Neu in 1.15: Das Bedienfeld rechts zeigt die gewählte Form des Rollladens (Fens
 Neu in 1.16: Fahrzeiten-Lesen für HomeMatic IP verbessert: sucht alle Kanäle des Aktors ab und versteht auch das HmIP-Format Einheit/Wert (*_UNIT / *_VALUE). Wird nichts gefunden, nennt die Meldung die vorhandenen Zeitparameter; alle Werte stehen zusätzlich im Debug-Fenster.
 
 Neu in 1.18: Rollladenpanzer in Mikes gewohnter Optik: weißer Grund mit grauen Lamellen (rgba(130,130,130,0.8), Raster 3 × 5 px).
+
+Neu in 1.27: Fensterausrichtung je Rollladen (Manuell, Nord … Nord-West) füllt Azimut von/bis mit ±45° (z. B. Süd 135–225), Werte bleiben änderbar. Temperatur-Hysterese in der Zentrale (Standard 1 °C): Hitzeschutz endet erst unter Grenze − Hysterese, Frostschutz erst über Grenze + Hysterese.
 
 Neu in 1.26:
 - Fenster offen / gekippt, pro Rollladen wählbar: „Nicht schließen“ (Position halten, keine Fahrt nach unten), „Auf Lüftungsposition fahren“ (nur wenn weiter zu), „Ganz öffnen“, „Nichts tun“. Bisherige Einstellungen bleiben gültig (Aussperrschutz → Nicht schließen, Lüftungsposition → Lüften).

@@ -51,6 +51,7 @@ class RollladenZentrale extends IPSModule
         $this->RegisterPropertyInteger('ShadeDelayOff', 15);
         $this->RegisterPropertyInteger('TemperatureVariable', 0);
         $this->RegisterPropertyFloat('HeatThreshold', 26);
+        $this->RegisterPropertyFloat('TempHysteresis', 1.0);
         $this->RegisterPropertyBoolean('FrostEnabled', true);
         $this->RegisterPropertyFloat('FrostThreshold', 0);
 
@@ -836,8 +837,11 @@ class RollladenZentrale extends IPSModule
             'absent'        => $closeEnabled && $presence === false,
             'storm'         => $storm && $this->GetValue('Sturmschutz'),
             'stormRaw'      => $storm,
-            'frost'         => $this->ReadPropertyBoolean('FrostEnabled') && $temperature !== null && $temperature <= $this->ReadPropertyFloat('FrostThreshold'),
-            'heat'          => $temperature !== null && $temperature >= $this->ReadPropertyFloat('HeatThreshold'),
+            // Temperatur mit Hysterese: Hitze aus erst unter Grenze − Hysterese, Frost aus erst über Grenze + Hysterese
+            'frost'         => $this->ReadPropertyBoolean('FrostEnabled') && $temperature !== null
+                && $temperature <= $this->ReadPropertyFloat('FrostThreshold') + (!empty($old['frost']) ? $this->ReadPropertyFloat('TempHysteresis') : 0),
+            'heat'          => $temperature !== null
+                && $temperature >= $this->ReadPropertyFloat('HeatThreshold') - (!empty($old['heat']) ? $this->ReadPropertyFloat('TempHysteresis') : 0),
             'shadeEnabled'  => (bool) $this->GetValue('Beschattung'),
             'summerVent'    => (bool) $this->GetValue('Sommerlueften'),
             'brightness'    => $brightness,

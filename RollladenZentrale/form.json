@@ -48,6 +48,7 @@
                 { "type": "SelectVariable", "name": "TemperatureVariable", "caption": "Außentemperatur" },
                 { "type": "RowLayout", "items": [
                     { "type": "NumberSpinner", "name": "HeatThreshold", "caption": "Hitzeschutz ab", "suffix": " °C", "digits": 1 },
+                    { "type": "NumberSpinner", "name": "TempHysteresis", "caption": "Temperatur-Hysterese", "suffix": " °C", "digits": 1, "minimum": 0 },
                     { "type": "CheckBox", "name": "FrostEnabled", "caption": "Frostschutz" },
                     { "type": "NumberSpinner", "name": "FrostThreshold", "caption": "keine Automatikfahrt bis", "suffix": " °C", "digits": 1 }
                 ] }
