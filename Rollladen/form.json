@@ -510,7 +510,7 @@
                 {
                     "type": "Select",
                     "name": "Orientation",
-                    "caption": "Fensterausrichtung (füllt Azimut von/bis, ±45°)",
+                    "caption": "Fensterausrichtung (füllt Azimut ±45° und Sonnenhöhe)",
                     "onChange": "ROL_ApplyOrientation($id, $Orientation);",
                     "options": [
                         {

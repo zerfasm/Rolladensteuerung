@@ -300,7 +300,7 @@ class Rollladen extends IPSModule
     // Öffentliche Funktionen
     // ------------------------------------------------------------------
 
-    /** Fensterausrichtung gewählt: Azimut von/bis im Formular vorbelegen (±45°), danach von Hand änderbar. */
+    /** Fensterausrichtung gewählt: Azimut von/bis (±45°) und Sonnenhöhe min/max im Formular vorbelegen, danach von Hand änderbar. */
     public function ApplyOrientation(int $Orientation)
     {
         // 1 Nord, 2 Nord-Ost, 3 Ost, 4 Süd-Ost, 5 Süd, 6 Süd-West, 7 West, 8 Nord-West
@@ -310,6 +310,10 @@ class Rollladen extends IPSModule
         }
         $this->UpdateFormField('AzimuthFrom', 'value', $ranges[$Orientation][0]);
         $this->UpdateFormField('AzimuthTo', 'value', $ranges[$Orientation][1]);
+        // Sonnenhöhe: Ost/West-Seiten bekommen die tiefe Sonne frontal ab (ab 5°), Süd erst ab 15° (tiefe Wintersonne darf wärmen)
+        $elevMin = [1 => 5, 2 => 5, 3 => 5, 4 => 10, 5 => 15, 6 => 10, 7 => 5, 8 => 5][$Orientation];
+        $this->UpdateFormField('ElevationMin', 'value', $elevMin);
+        $this->UpdateFormField('ElevationMax', 'value', 90);
     }
 
     public function MoveTo(int $Position)
