@@ -402,6 +402,19 @@ class Rollladen extends IPSModule
                     return $k . '=' . (is_scalar($set[$k]) ? (string) $set[$k] : '?');
                 }, $timeKeys)), 0);
             }
+            // HmIP: Einheit ist eine Auswahlliste (z. B. 10 ms, 100 ms, 1 s ...). Die Liste selbst aus der CCU holen.
+            $this->unitLists = [];
+            if (preg_grep('/_UNIT$/', array_keys($set))) {
+                $desc = $this->XmlRpcCall($url, $user, $pass, 'getParamsetDescription', [$a, 'MASTER']);
+                if (is_array($desc)) {
+                    foreach ($desc as $k => $d) {
+                        if (preg_match('/_UNIT$/', (string) $k) && is_array($d) && isset($d['VALUE_LIST']) && is_array($d['VALUE_LIST'])) {
+                            $this->unitLists[$k] = $d['VALUE_LIST'];
+                            $this->SendDebug('CCU', $a . ' ' . $k . ': ' . implode(', ', $d['VALUE_LIST']), 0);
+                        }
+                    }
+                }
+            }
             $up = $this->RunningTime($set, 'BOTTOM_TOP');
             $down = $this->RunningTime($set, 'TOP_BOTTOM');
             if ($up > 0 && $down > 0) {
@@ -426,7 +439,7 @@ class Rollladen extends IPSModule
                 return (float) $set[$k];
             }
             if (isset($set[$k . '_VALUE'], $set[$k . '_UNIT']) && is_numeric($set[$k . '_VALUE'])) {
-                return $this->UnitSeconds((float) $set[$k . '_VALUE'], (int) $set[$k . '_UNIT']);
+                return $this->UnitSeconds((float) $set[$k . '_VALUE'], (int) $set[$k . '_UNIT'], $k . '_UNIT');
             }
         }
         // allgemeiner: irgendein Zeitparameter mit der Richtung im Namen
@@ -437,7 +450,7 @@ class Rollladen extends IPSModule
             if (preg_match('/_VALUE$/', $k)) {
                 $base = substr($k, 0, -6);
                 if (isset($set[$base . '_UNIT']) && is_numeric($v)) {
-                    return $this->UnitSeconds((float) $v, (int) $set[$base . '_UNIT']);
+                    return $this->UnitSeconds((float) $v, (int) $set[$base . '_UNIT'], $base . '_UNIT');
                 }
             } elseif (!preg_match('/_UNIT$/', $k) && is_numeric($v) && $v > 0) {
                 return (float) $v;
@@ -446,9 +459,108 @@ class Rollladen extends IPSModule
         return 0.0;
     }
 
-    private function UnitSeconds(float $value, int $unit): float
+    /** Auswahllisten der *_UNIT-Parameter aus getParamsetDescription (nur während des Lesens). */
+    private $unitLists = [];
+
+    /** Rechnet Wert + Einheit in Sekunden um. Die Einheit kommt als Index in die Auswahlliste der CCU. */
+    private function UnitSeconds(float $value, int $unit, string $unitKey = ''): float
     {
-        return $value * ([0 => 0.1, 1 => 1, 2 => 60, 3 => 3600][$unit] ?? 1);
+        $list = $this->unitLists[$unitKey] ?? null;
+        if (is_array($list) && isset($list[$unit])) {
+            $f = $this->UnitFactor((string) $list[$unit]);
+            if ($f > 0) {
+                return round($value * $f, 2);
+            }
+        }
+        // keine Liste von der CCU: übliche HmIP-Liste für Fahrzeiten (10 ms, 100 ms, 1 s, 10 s, 1 min, 10 min ...)
+        // und als Sicherheitsnetz eine plausible Fahrzeit (3 bis 300 s) wählen
+        $map = stripos($unitKey, 'RUNNING_TIME') !== false
+            ? [0 => 0.01, 1 => 0.1, 2 => 1, 3 => 10, 4 => 60, 5 => 600]   // HmIP-Fahrzeit: 10 ms, 100 ms, 1 s, 10 s, 1 min, 10 min
+            : [0 => 0.1, 1 => 1, 2 => 5, 3 => 10, 4 => 60, 5 => 300, 6 => 600, 7 => 3600];
+        $sec = $value * ($map[$unit] ?? 1);
+        if ($sec < 3 || $sec > 300) {
+            foreach ([0.01, 0.1, 1, 10, 60] as $f) {
+                if ($value * $f >= 3 && $value * $f <= 300) {
+                    return round($value * $f, 2);
+                }
+            }
+        }
+        return round($sec, 2);
+    }
+
+    /** "10MS", "100 ms", "1S", "5 s", "1M", "1MIN", "10 min", "1H" → Sekunden je Einheit. */
+    private function UnitFactor(string $name): float
+    {
+        if (!preg_match('/^\s*(\d+(?:[.,]\d+)?)?\s*(MS|S|SEC|M|MIN|H|HOUR)S?\s*$/i', str_replace('_', '', $name), $m)) {
+            return 0.0;
+        }
+        $n = isset($m[1]) && $m[1] !== '' ? (float) str_replace(',', '.', $m[1]) : 1.0;
+        $u = strtoupper($m[2]);
+        $mul = ['MS' => 0.001, 'S' => 1, 'SEC' => 1, 'M' => 60, 'MIN' => 60, 'H' => 3600, 'HOUR' => 3600][$u];
+        return $n * $mul;
+    }
+
+    /** Vollständiger XML-RPC-Aufruf mit verschachtelten Antworten (struct/array). */
+    private function XmlRpcCall(string $url, string $user, string $pass, string $method, array $params)
+    {
+        $xml = '<?xml version="1.0"?><methodCall><methodName>' . htmlspecialchars($method) . '</methodName><params>';
+        foreach ($params as $p) {
+            $xml .= '<param><value><string>' . htmlspecialchars((string) $p) . '</string></value></param>';
+        }
+        $xml .= '</params></methodCall>';
+        $headers = "Content-Type: text/xml\r\n";
+        if ($user !== '' || $pass !== '') {
+            $headers .= 'Authorization: Basic ' . base64_encode($user . ':' . $pass) . "\r\n";
+        }
+        $ctx = stream_context_create([
+            'http' => ['method' => 'POST', 'header' => $headers, 'content' => $xml, 'timeout' => 5, 'ignore_errors' => true],
+            'ssl'  => ['verify_peer' => false, 'verify_peer_name' => false, 'allow_self_signed' => true]
+        ]);
+        $resp = @file_get_contents($url, false, $ctx);
+        if ($resp === false) {
+            return null;
+        }
+        $prev = libxml_use_internal_errors(true);
+        $doc = simplexml_load_string($resp);
+        libxml_use_internal_errors($prev);
+        if ($doc === false || isset($doc->fault) || !isset($doc->params->param->value)) {
+            return null;
+        }
+        return $this->XmlRpcValue($doc->params->param->value);
+    }
+
+    private function XmlRpcValue(SimpleXMLElement $v)
+    {
+        if (isset($v->struct)) {
+            $o = [];
+            foreach ($v->struct->member as $m) {
+                $o[(string) $m->name] = $this->XmlRpcValue($m->value);
+            }
+            return $o;
+        }
+        if (isset($v->array)) {
+            $o = [];
+            foreach ($v->array->data->value as $x) {
+                $o[] = $this->XmlRpcValue($x);
+            }
+            return $o;
+        }
+        if (isset($v->double)) {
+            return (float) $v->double;
+        }
+        if (isset($v->i4)) {
+            return (int) $v->i4;
+        }
+        if (isset($v->int)) {
+            return (int) $v->int;
+        }
+        if (isset($v->boolean)) {
+            return ((string) $v->boolean) === '1';
+        }
+        if (isset($v->string)) {
+            return (string) $v->string;
+        }
+        return (string) $v;
     }
 
     private function ConfigValue(array $conf, array $names)
