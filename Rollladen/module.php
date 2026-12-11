@@ -92,6 +92,8 @@ class Rollladen extends IPSModule
         // Anzeige-Bewegung (gemeinsame Quelle für Übersicht, Bedienfeld und Kachel)
         $this->RegisterAttributeString('Motion', '');
         $this->RegisterAttributeFloat('FeedbackAt', 0.0);
+        $this->RegisterAttributeInteger('AutoStatus', 0);
+        $this->RegisterAttributeBoolean('StopRefresh', false);
         $this->RegisterAttributeInteger('CCUFor', 0);
         $this->RegisterAttributeFloat('CCUUp', 0.0);
         $this->RegisterAttributeFloat('CCUDown', 0.0);
@@ -153,6 +155,13 @@ class Rollladen extends IPSModule
             if ($this->VarOk($id)) {
                 $this->RegisterMessage($id, VM_UPDATE);
             }
+        }
+        // HmIP: Kanal 4 enthält nur das Ziel. Ist keine Rückmeldung gewählt, die Ist-Position aus Kanal 3 automatisch nehmen.
+        $auto = $this->ReadPropertyInteger('StatusVariable') > 0 ? 0 : $this->FindHmIPStatusLevel($this->ReadPropertyInteger('LevelVariable'));
+        $this->WriteAttributeInteger('AutoStatus', $auto);
+        if ($auto > 0) {
+            $this->SendDebug('Rückmeldung', 'Ist-Position automatisch aus Variable ' . $auto . ' (HmIP Kanal davor)', 0);
+            $this->RegisterMessage($auto, VM_UPDATE);
         }
 
         if (IPS_GetKernelRunlevel() !== KR_READY) {
@@ -654,6 +663,10 @@ class Rollladen extends IPSModule
     public function MoveCheck()
     {
         $this->SetTimerInterval('MoveCheck', 0);
+        if ($this->ReadAttributeBoolean('StopRefresh')) {
+            $this->WriteAttributeBoolean('StopRefresh', false);
+            $this->RefreshFeedback();
+        }
         if (!$this->VarOk($this->ReadPropertyInteger('ActivityVariable'))) {
             $this->SetValue('Fahrstatus', 0);
         }
@@ -1129,6 +1142,10 @@ class Rollladen extends IPSModule
         // Anzeige sofort an der geschätzten Stelle anhalten, die CCU meldet die echte Position danach
         $est = $this->EstimatedPosition();
         $this->SetMotion($est, (int) round($est), 0.0, false);
+        // Rückmeldewert beim Stopp merken: ein Update mit genau diesem (alten) Wert ist noch nicht die neue Stellung
+        $m = $this->Motion();
+        $m['fb0'] = $this->CurrentPosition() ?? -100;
+        $this->WriteAttributeString('Motion', json_encode($m));
         $stopID = $this->ReadPropertyInteger('StopVariable');
         $levelID = $this->ReadPropertyInteger('LevelVariable');
         if ($this->VarOk($stopID)) {
@@ -1153,6 +1170,7 @@ class Rollladen extends IPSModule
         $this->StartManual();
         $this->WriteAttributeInteger('LastTarget', (int) round($est));
         $this->WriteAttributeInteger('CommandTarget', -1);
+        $this->WriteAttributeBoolean('StopRefresh', true);
         $this->SetTimerInterval('MoveCheck', 3000);
         if (!$this->VarOk($this->ReadPropertyInteger('ActivityVariable'))) {
             $this->SetValue('Fahrstatus', 0);
@@ -1211,9 +1229,9 @@ class Rollladen extends IPSModule
     {
         $m = json_decode($this->ReadAttributeString('Motion'), true);
         if (!is_array($m) || !isset($m['to'])) {
-            return ['from' => -1.0, 'to' => -1, 'start' => 0.0, 'dur' => 0.0, 'ext' => false];
+            return ['from' => -1.0, 'to' => -1, 'start' => 0.0, 'dur' => 0.0, 'ext' => false, 'fb0' => null];
         }
-        return ['from' => (float) $m['from'], 'to' => (int) $m['to'], 'start' => (float) $m['start'], 'dur' => (float) $m['dur'], 'ext' => !empty($m['ext'])];
+        return ['from' => (float) $m['from'], 'to' => (int) $m['to'], 'start' => (float) $m['start'], 'dur' => (float) $m['dur'], 'ext' => !empty($m['ext']), 'fb0' => isset($m['fb0']) ? (int) $m['fb0'] : null];
     }
 
     private function SetMotion(float $from, int $to, float $dur, bool $ext)
@@ -1240,6 +1258,10 @@ class Rollladen extends IPSModule
         $now = microtime(true);
         $end = $m['start'] + $m['dur'];
         if ($fb !== null) {
+            // nach Stopp: alter Wert (Ziel aus Status-Emulation bzw. Stand vor der Fahrt) zählt noch nicht
+            if ($m['fb0'] !== null && abs($fb - $m['fb0']) <= 1 && $now <= $end + 20) {
+                return $m['to'];
+            }
             // Rückmeldung der CCU nach dem Befehl ist maßgeblich (nach dem Fahrtende)
             if ($now >= $end && $this->ReadAttributeFloat('FeedbackAt') > $m['start'] + 0.5) {
                 return $fb;
@@ -1359,7 +1381,58 @@ class Rollladen extends IPSModule
     private function FeedbackVariable(): int
     {
         $status = $this->ReadPropertyInteger('StatusVariable');
-        return $this->VarOk($status) ? $status : $this->ReadPropertyInteger('LevelVariable');
+        if ($this->VarOk($status)) {
+            return $status;
+        }
+        $auto = $this->ReadAttributeInteger('AutoStatus');
+        return $this->VarOk($auto) ? $auto : $this->ReadPropertyInteger('LevelVariable');
+    }
+
+    /**
+     * HmIP-Rollladenaktoren: geschrieben wird LEVEL im Kanal 4 (virtueller Empfänger, enthält nur das Ziel),
+     * die echte Stellung meldet LEVEL im Kanal davor (z. B. 3). Liefert dessen Variable oder 0.
+     */
+    private function FindHmIPStatusLevel(int $levelID): int
+    {
+        if (!$this->VarOk($levelID)) {
+            return 0;
+        }
+        $device = IPS_GetParent($levelID);
+        if (!$this->IsHomeMatic($device)) {
+            return 0;
+        }
+        $conf = json_decode(IPS_GetConfiguration($device), true) ?: [];
+        $address = (string) $this->ConfigValue($conf, ['Address']);
+        $protocol = (int) $this->ConfigValue($conf, ['Protocol']);
+        if (!preg_match('/^(.+):(\d+)$/', $address, $m) || $protocol !== 2 || (int) $m[2] < 2) {
+            return 0; // nur HmIP (Protokoll 2) mit Kanalnummer
+        }
+        $want = $m[1] . ':' . ((int) $m[2] - 1);
+        foreach (IPS_GetInstanceListByModuleID(self::$GUID_HOMEMATIC_DEVICE) as $id) {
+            $c = json_decode(IPS_GetConfiguration($id), true) ?: [];
+            if (strcasecmp((string) $this->ConfigValue($c, ['Address']), $want) === 0) {
+                $v = @IPS_GetObjectIDByIdent('LEVEL', $id);
+                return ($v !== false && $this->VarOk((int) $v)) ? (int) $v : 0;
+            }
+        }
+        return 0;
+    }
+
+    /** Ist-Position bei der CCU nachfragen (nach Stopp). */
+    private function RefreshFeedback()
+    {
+        $fb = $this->FeedbackVariable();
+        if (!$this->VarOk($fb)) {
+            return;
+        }
+        $parent = IPS_GetParent($fb);
+        if ($this->IsHomeMatic($parent) && function_exists('HM_RequestStatus')) {
+            $ident = IPS_GetObject($fb)['ObjectIdent'] ?: 'LEVEL';
+            $err = $this->Capture(function () use ($parent, $ident) {
+                return HM_RequestStatus($parent, $ident);
+            });
+            $this->SendDebug('Stopp', 'Ist-Position abgefragt: HM_RequestStatus(' . $parent . ', ' . $ident . ')' . ($err !== '' ? ' Fehler: ' . $err : ''), 0);
+        }
     }
 
     private function RawRange(): array
