@@ -1,4 +1,4 @@
-# Rollladensteuerung für IP-Symcon (Version 1.13)
+# Rollladensteuerung für IP-Symcon (Version 1.14)
 
 Autor: Zerfasm
 
@@ -43,6 +43,8 @@ Neu in 1.11: Darstellung pro Rollladen wählbar (Rollladen › Gerät › „Dar
 Neu in 1.12: Rollladenpanzer hellgrau/weiß gestreift statt blaugrau (Übersicht, Bedienfeld und Einzelkachel).
 
 Neu in 1.13: Fahrzeiten hoch/runter werden beim Auswählen des Aktors automatisch aus der CCU gelesen (Geräteparameter REFERENCE_RUNNING_TIME_BOTTOM_TOP / _TOP_BOTTOM, HomeMatic und HomeMatic IP). Die Felder bleiben von Hand änderbar; ein eigener Wert hat immer Vorrang. Knopf „Fahrzeiten erneut aus der CCU lesen“ zum Nachladen. Zugangsdaten kommen aus dem HomeMatic Socket.
+
+Neu in 1.14: Rollläden in der Übersicht alphabetisch sortiert (Standard); umschaltbar auf „wie im Objektbaum“ (Zentrale › Funk, Protokoll, Meldungen).
 
 Neu in 1.1: Öffnen und Schließen pro Rollladen nach Zentrale, Wochenplan, Sonnenaufgang/-untergang mit Versatz oder Kombination; Sommer/Winter-Umschaltung; optionale eigene Wochenpläne pro Rollladen.
 

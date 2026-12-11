@@ -109,7 +109,8 @@ class RollladenZentrale extends IPSModule
         $this->RegisterAttributeString('HookKey', '');
         $this->RegisterPropertyBoolean('WebVisu', true);
         $this->RegisterPropertyBoolean('WebLocalOnly', false);
-        $this->RegisterPropertyInteger('WebTheme', 1); // 0 dunkel, 1 hell, 2 automatisch
+        $this->RegisterPropertyInteger('WebTheme', 1);
+        $this->RegisterPropertyInteger('VisuSort', 0); // 0 alphabetisch, 1 Reihenfolge im Objektbaum // 0 dunkel, 1 hell, 2 automatisch
         $this->RegisterPropertyString('WebUser', '');
         $this->RegisterPropertyString('WebPassword', '');
         $this->RegisterAttributeString('HookFails', '{}');
@@ -1291,6 +1292,15 @@ class RollladenZentrale extends IPSModule
             if (is_array($d)) {
                 $shutters[] = $d;
             }
+        }
+        if ($this->ReadPropertyInteger('VisuSort') === 0) {
+            // alphabetisch nach Namen (Umlaute wie Grundbuchstaben)
+            $key = function (string $n): string {
+                return strtr(mb_strtolower($n), ['ä' => 'a', 'ö' => 'o', 'ü' => 'u', 'ß' => 'ss']);
+            };
+            usort($shutters, function ($a, $b) use ($key) {
+                return strnatcmp($key((string) $a['name']), $key((string) $b['name']));
+            });
         }
         $log = [];
         foreach (array_slice(json_decode($this->ReadAttributeString('Log'), true) ?: [], 0, 500) as $e) {

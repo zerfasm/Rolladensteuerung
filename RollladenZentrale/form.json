@@ -133,6 +133,10 @@
                     { "type": "NumberSpinner", "name": "LogSize", "caption": "Protokolleinträge", "minimum": 10, "maximum": 5000 },
                     { "type": "CheckBox", "name": "LogFile", "caption": "zusätzlich als Textdatei pro Monat im Log-Ordner" },
                     { "type": "CheckBox", "name": "WebVisu", "caption": "Übersicht als Webseite bereitstellen (Variable „Rollladen-Übersicht“ für WebFront und Kachel-Visualisierung)" },
+                    { "type": "Select", "name": "VisuSort", "caption": "Reihenfolge der Rollläden", "options": [
+                        { "caption": "alphabetisch", "value": 0 },
+                        { "caption": "wie im Objektbaum (Position)", "value": 1 }
+                    ] },
                     { "type": "Select", "name": "WebTheme", "caption": "Design der Übersicht", "options": [
                         { "caption": "Hell (weißer Hintergrund)", "value": 1 },
                         { "caption": "Dunkel", "value": 0 },
