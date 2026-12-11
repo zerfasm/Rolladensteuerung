@@ -1,4 +1,4 @@
-# Rollladensteuerung für IP-Symcon (Version 1.19)
+# Rollladensteuerung für IP-Symcon (Version 1.20)
 
 Autor: Zerfasm
 
@@ -51,6 +51,8 @@ Neu in 1.15: Das Bedienfeld rechts zeigt die gewählte Form des Rollladens (Fens
 Neu in 1.16: Fahrzeiten-Lesen für HomeMatic IP verbessert: sucht alle Kanäle des Aktors ab und versteht auch das HmIP-Format Einheit/Wert (*_UNIT / *_VALUE). Wird nichts gefunden, nennt die Meldung die vorhandenen Zeitparameter; alle Werte stehen zusätzlich im Debug-Fenster.
 
 Neu in 1.18: Rollladenpanzer in Mikes gewohnter Optik: weißer Grund mit grauen Lamellen (rgba(130,130,130,0.8), Raster 3 × 5 px).
+
+Neu in 1.20: Bewegung neu gebaut. Übersicht, Bedienfeld und Rollladen-Kachel rechnen die Fahrt aus einer gemeinsamen Quelle (Start, Ziel, Startzeit, Dauer im Rollladen-Modul) und zeigen deshalb immer dieselbe Stelle. Tippen reagiert sofort, die Anzeige springt nicht mehr auf die alte Position zurück, solange die CCU noch nicht gemeldet hat. Stopp hält die Anzeige an der aktuellen Stelle an, Fahrten per Wandtaster werden über den Fahrstatus (HmIP) mit angezeigt. Die Seite fragt während einer Fahrt jede Sekunde, sonst alle 3 s, und lädt das Protokoll nur noch bei Änderungen. Fensterrahmen wie im alten Bild: 3 px #333, eckig, ohne Himmel; Panzer unverändert nach Mikes Code.
 
 Neu in 1.19: Übersicht und Bedienfeld laufen synchron; die regelmäßige Aktualisierung setzt laufende Animationen nicht mehr zurück, der Schieberegler zeigt das Fahrziel.
 

@@ -89,6 +89,9 @@ class Rollladen extends IPSModule
         $this->RegisterAttributeInteger('CommandTime', 0);
         $this->RegisterAttributeInteger('CommandTarget', -1);
         $this->RegisterAttributeInteger('CommandDuration', 0);
+        // Anzeige-Bewegung (gemeinsame Quelle für Übersicht, Bedienfeld und Kachel)
+        $this->RegisterAttributeString('Motion', '');
+        $this->RegisterAttributeFloat('FeedbackAt', 0.0);
         $this->RegisterAttributeInteger('CCUFor', 0);
         $this->RegisterAttributeFloat('CCUUp', 0.0);
         $this->RegisterAttributeFloat('CCUDown', 0.0);
@@ -210,6 +213,7 @@ class Rollladen extends IPSModule
         if ($SenderID === $this->ReadPropertyInteger('ActivityVariable')) {
             $a = (int) $this->ReadNumber($SenderID);
             $this->SetValue('Fahrstatus', in_array($a, [1, 2], true) ? $a : 0);
+            $this->OnActivity($a);
             $this->NotifyChange();
         }
         if ($SenderID === $this->ReadPropertyInteger('WindowVariable')) {
@@ -1091,8 +1095,12 @@ class Rollladen extends IPSModule
             $this->SendDebug('Fahrt', 'UNREACH steht auf true, Befehl wird trotzdem gesendet', 0);
             $this->Log('Warnung', 'CCU meldet Aktor nicht erreichbar (UNREACH), Befehl trotzdem gesendet', $source, 'Warnung', 'Fehler');
         }
-        $from = $this->CurrentPosition() ?? $target;
-        $duration = (int) ceil($this->TravelSeconds($target >= $from) * abs($target - $from) / 100);
+        // Start der Anzeige ist die aktuell angezeigte (ggf. noch laufende) Position, nicht der letzte CCU-Wert
+        $fromF = $this->EstimatedPosition();
+        $from = (int) round($fromF);
+        $durF = $this->TravelSeconds($target >= $fromF) * abs($target - $fromF) / 100;
+        $duration = (int) ceil($durF);
+        $this->SetMotion($fromF, $target, $durF, false);
         // vor dem Senden merken, damit eine schnelle Rückmeldung nicht als Handbedienung gilt
         $this->WriteAttributeInteger('CommandTime', time());
         $this->WriteAttributeInteger('CommandTarget', $target);
@@ -1100,6 +1108,7 @@ class Rollladen extends IPSModule
         $err = $this->WriteLevel($levelID, $this->ToRaw($target));
         if ($err !== '') {
             $this->WriteAttributeInteger('CommandTarget', -1);
+            $this->SetMotion($fromF, $from, 0.0, false);
             $this->ReportError('Befehl an Aktor fehlgeschlagen: ' . $err, $reason);
             return;
         }
@@ -1111,13 +1120,15 @@ class Rollladen extends IPSModule
 
         $kind = in_array($reason, ['Alarm ausgelöst', 'Sturm', 'Aussperrschutz'], true) ? 'Sicherheit' : 'Fahrten';
         $this->Log('fährt auf ' . $target . ' %', $reason, $source, 'gesendet', $kind);
-        $this->PushVisu(['type' => 'move', 'from' => $from, 'to' => $target, 'duration' => $duration]);
         $this->NotifyChange();
     }
 
     private function StopMotor(string $source)
     {
         $this->ClearPending();
+        // Anzeige sofort an der geschätzten Stelle anhalten, die CCU meldet die echte Position danach
+        $est = $this->EstimatedPosition();
+        $this->SetMotion($est, (int) round($est), 0.0, false);
         $stopID = $this->ReadPropertyInteger('StopVariable');
         $levelID = $this->ReadPropertyInteger('LevelVariable');
         if ($this->VarOk($stopID)) {
@@ -1140,8 +1151,7 @@ class Rollladen extends IPSModule
             }
         }
         $this->StartManual();
-        $pos = $this->CurrentPosition();
-        $this->WriteAttributeInteger('LastTarget', $pos ?? -1);
+        $this->WriteAttributeInteger('LastTarget', (int) round($est));
         $this->WriteAttributeInteger('CommandTarget', -1);
         $this->SetTimerInterval('MoveCheck', 3000);
         if (!$this->VarOk($this->ReadPropertyInteger('ActivityVariable'))) {
@@ -1149,7 +1159,6 @@ class Rollladen extends IPSModule
         }
         $this->Log('Stopp', 'Bedienung', $source, 'erreicht', 'Fahrten');
         $this->SetStatusText('Gestoppt, ' . $this->ManualText());
-        $this->PushVisu(['type' => 'stop']);
         $this->NotifyChange();
     }
 
@@ -1161,6 +1170,12 @@ class Rollladen extends IPSModule
         }
         $old = $this->GetValue('Position');
         $this->SetValue('Position', $pos);
+        $this->WriteAttributeFloat('FeedbackAt', microtime(true));
+        $m = $this->Motion();
+        if ($m['ext'] && $this->MotionRunning($m)) {
+            // Fahrt per Wandtaster: echte Position ist da, Schätzung beenden
+            $this->SetMotion((float) $pos, $pos, 0.0, true);
+        }
 
         $target = $this->ReadAttributeInteger('CommandTarget');
         $since = time() - $this->ReadAttributeInteger('CommandTime');
@@ -1181,8 +1196,112 @@ class Rollladen extends IPSModule
             $this->Log('auf ' . $pos . ' % gefahren', 'Hand am Taster', 'Wandtaster', 'erreicht', 'Fahrten');
             $this->SetStatusText('Taster, ' . $this->ManualText());
         }
-        $this->PushVisu(['type' => 'pos', 'pos' => $pos]);
         $this->NotifyChange();
+    }
+
+
+    // ------------------------------------------------------------------
+    // Anzeige-Bewegung
+    // Eine einzige Quelle für alle Ansichten: Start, Ziel, Startzeit und Dauer der Fahrt.
+    // Die Seiten rechnen daraus selbst die Zwischenstellung, damit Übersicht und Bedienfeld
+    // immer dieselbe Position zeigen und nicht auf das nächste Abfrageintervall warten.
+    // ------------------------------------------------------------------
+
+    private function Motion(): array
+    {
+        $m = json_decode($this->ReadAttributeString('Motion'), true);
+        if (!is_array($m) || !isset($m['to'])) {
+            return ['from' => -1.0, 'to' => -1, 'start' => 0.0, 'dur' => 0.0, 'ext' => false];
+        }
+        return ['from' => (float) $m['from'], 'to' => (int) $m['to'], 'start' => (float) $m['start'], 'dur' => (float) $m['dur'], 'ext' => !empty($m['ext'])];
+    }
+
+    private function SetMotion(float $from, int $to, float $dur, bool $ext)
+    {
+        $from = max(0.0, min(100.0, $from));
+        $this->WriteAttributeString('Motion', json_encode([
+            'from' => round($from, 2), 'to' => max(0, min(100, $to)), 'start' => microtime(true), 'dur' => max(0.0, round($dur, 2)), 'ext' => $ext
+        ]));
+    }
+
+    private function MotionRunning(array $m): bool
+    {
+        return $m['to'] >= 0 && $m['dur'] > 0 && microtime(true) < $m['start'] + $m['dur'];
+    }
+
+    /** Ruhende Anzeigeposition (Ziel bzw. echte Rückmeldung), ohne laufende Interpolation. */
+    private function DisplayPosition(): int
+    {
+        $fb = $this->CurrentPosition();
+        $m = $this->Motion();
+        if ($m['to'] < 0) {
+            return $fb ?? 0;
+        }
+        $now = microtime(true);
+        $end = $m['start'] + $m['dur'];
+        if ($fb !== null) {
+            // Rückmeldung der CCU nach dem Befehl ist maßgeblich (nach dem Fahrtende)
+            if ($now >= $end && $this->ReadAttributeFloat('FeedbackAt') > $m['start'] + 0.5) {
+                return $fb;
+            }
+            // CCU hat sich innerhalb der Wartezeit nicht gemeldet: Aktor-Wert anzeigen
+            if ($now > $end + 20) {
+                return $fb;
+            }
+        }
+        return $m['to'];
+    }
+
+    /** Aktuell angezeigte Position inklusive laufender Fahrt (Kommazahl). */
+    private function EstimatedPosition(): float
+    {
+        $m = $this->Motion();
+        if ($this->MotionRunning($m)) {
+            $k = (microtime(true) - $m['start']) / $m['dur'];
+            return $m['from'] + ($m['to'] - $m['from']) * $k;
+        }
+        return (float) $this->DisplayPosition();
+    }
+
+    private function MotionForVisu(): ?array
+    {
+        $m = $this->Motion();
+        if (!$this->MotionRunning($m)) {
+            return null;
+        }
+        return [
+            'id'      => sprintf('%.3f', $m['start']),
+            'from'    => $m['from'],
+            'to'      => $m['to'],
+            'elapsed' => round(microtime(true) - $m['start'], 3),
+            'dur'     => $m['dur']
+        ];
+    }
+
+    /** Fahrstatus vom Aktor (HmIP ACTIVITY_STATE bzw. DIRECTION): 1 = auf, 2 = ab, sonst steht. */
+    private function OnActivity(int $a)
+    {
+        $m = $this->Motion();
+        $running = $this->MotionRunning($m);
+        if (in_array($a, [1, 2], true)) {
+            if (!$running) {
+                // Fahrt ohne Befehl des Moduls (Wandtaster): Bewegung schätzen, bis die CCU die Position meldet
+                $from = $this->EstimatedPosition();
+                $to = $a === 1 ? 100 : 0;
+                $this->SetMotion($from, $to, $this->TravelSeconds($a === 1) * abs($to - $from) / 100, true);
+            }
+            return;
+        }
+        if ($running && microtime(true) - $m['start'] > 2) {
+            // Aktor steht schon: Anzeige anhalten (echte Rückmeldung, falls schon da, sonst Schätzung)
+            $fb = $this->CurrentPosition();
+            if ($fb !== null && $this->ReadAttributeFloat('FeedbackAt') > $m['start'] + 0.5) {
+                $this->SetMotion((float) $fb, $fb, 0.0, $m['ext']);
+            } else {
+                $est = $this->EstimatedPosition();
+                $this->SetMotion($est, (int) round($est), 0.0, $m['ext']);
+            }
+        }
     }
 
     /** Ist die Instanz ein HomeMatic-/HmIP-Gerät des Symcon-HomeMatic-Moduls? */
@@ -1351,7 +1470,12 @@ class Rollladen extends IPSModule
             'id'       => $this->InstanceID,
             'name'     => IPS_GetName($this->InstanceID),
             'shape'    => ['normal', 'gross', 'tuer', 'schiebe', 'fest', 'haustuer'][$this->ReadPropertyInteger('Shape')] ?? 'normal',
-            'pos'      => $pos ?? 0,
+            'pos'      => $this->DisplayPosition(),
+            'real'     => $pos ?? 0,
+            'mv'       => $this->MotionForVisu(),
+            'tUp'      => round($this->TravelSeconds(true), 1),
+            'tDown'    => round($this->TravelSeconds(false), 1),
+            'vent'     => $this->ReadPropertyInteger('VentPosition'),
             'moving'   => (int) $this->GetValue('Fahrstatus'),
             'target'   => $this->ReadAttributeInteger('CommandTarget'),
             'remaining' => max(0, $this->ReadAttributeInteger('CommandTime') + $this->ReadAttributeInteger('CommandDuration') - time()),

@@ -620,7 +620,7 @@ class RollladenZentrale extends IPSModule
                 }
             }
             header('Content-Type: application/json; charset=utf-8');
-            echo json_encode($this->FullVisuData());
+            echo json_encode($this->FullVisuData((string) ($body['logRev'] ?? '')));
             return;
         }
 
@@ -645,11 +645,13 @@ class RollladenZentrale extends IPSModule
             . '<script>(function(){'
             . 'var K=' . json_encode($key) . ';'
             . 'try{history.replaceState(null,"",location.pathname);}catch(e){}'
-            . 'var T=null;function post(b){b.key=K;return fetch(location.pathname,{method:"POST",cache:"no-store",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify(b)}).then(function(r){if(r.status===403||r.status===429||r.status===404){if(T){clearInterval(T);T=null;}document.body.insertAdjacentHTML("afterbegin","<p style=\\"padding:8px 12px;border-radius:8px;background:#8a2a2a;color:#fff\\">Verbindung abgelaufen – bitte Seite neu laden.</p>");throw new Error(r.status);}if(!r.ok){throw new Error(r.status);}return r.json();}).then(handleMessage).catch(function(){});}'
+            . 'var T=null;function post(b){b.key=K;b.logRev=(typeof logRev==="string")?logRev:"";return fetch(location.pathname,{method:"POST",cache:"no-store",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify(b)}).then(function(r){if(r.status===403||r.status===429||r.status===404){if(T){clearTimeout(T);}T=false;document.body.insertAdjacentHTML("afterbegin","<p style=\\"padding:8px 12px;border-radius:8px;background:#8a2a2a;color:#fff\\">Verbindung abgelaufen – bitte Seite neu laden.</p>");throw new Error(r.status);}if(!r.ok){throw new Error(r.status);}return r.json();}).then(handleMessage).catch(function(){});}'
             . 'window.requestAction=function(ident,value){post({do:"action",ident:ident,value:value});};'
             . 'handleMessage(' . json_encode($this->FullVisuData()) . ');'
             . (($_GET['view'] ?? '') === 'log' ? 'document.querySelector(".z-root").classList.add("full","logonly");' : '')
-            . 'T=setInterval(function(){post({do:"data"});},4000);'
+            // Abfrage: jede Sekunde während einer Fahrt, sonst alle 3 s; nie zwei Abfragen gleichzeitig
+            . 'var busy=false;function poll(){if(T===false){return;}if(busy){T=setTimeout(poll,500);return;}busy=true;post({do:"data"}).then(function(){busy=false;},function(){busy=false;}).then(function(){if(T!==false){T=setTimeout(poll,(typeof visuBusy==="function"&&visuBusy())?1000:3000);}});}'
+            . 'T=setTimeout(poll,1000);'
             . '})();</script></body></html>';
     }
 
@@ -660,7 +662,7 @@ class RollladenZentrale extends IPSModule
             . '.z-card,.z-right,.z-short,.z-tog,.z-btn{background:#f2f4f8 !important;}'
             . '.z-btn{border-color:#d5dae3 !important;}.z-btn:active{background:var(--accent-color) !important;color:#fff !important;}'
             . '.z-chip{background:#eef1f6 !important;}.z-chip.warn{background:var(--error-color) !important;color:#fff !important;}'
-            . '.z-win{border-color:#b9c1cf !important;}[data-shape="haustuer"] .z-win{border-color:#555c68 !important;}'
+            . '.z-win{border-color:#c4c4c4 !important;}[data-shape="haustuer"] .z-win{border-color:#555c68 !important;}'
             . '.z-tog[aria-pressed="false"] .z-track{background:#c9cfd9;}'
             . '.z-log div,.z-table td{border-color:#e4e8ee !important;}.z-table th{background:#ffffff !important;}'
             . '.z-sel{background:#fff !important;border-color:#cfd5df !important;}';
@@ -1283,7 +1285,7 @@ class RollladenZentrale extends IPSModule
         $this->PushVisu($this->FullVisuData());
     }
 
-    private function FullVisuData(): array
+    private function FullVisuData(string $logRev = ''): array
     {
         $state = json_decode($this->ReadAttributeString('State'), true) ?: [];
         $shutters = [];
@@ -1302,16 +1304,22 @@ class RollladenZentrale extends IPSModule
                 return strnatcmp($key((string) $a['name']), $key((string) $b['name']));
             });
         }
-        $log = [];
-        foreach (array_slice(json_decode($this->ReadAttributeString('Log'), true) ?: [], 0, 500) as $e) {
-            $log[] = $this->FormatLogEntry($e);
-        }
-        return [
+        $raw = $this->ReadAttributeString('Log');
+        $rev = dechex(crc32($raw));
+        $data = [
             'type'     => 'full',
             'info'     => $this->InfoData($state),
             'shutters' => $shutters,
-            'log'      => $log
+            'logRev'   => $rev
         ];
+        // Protokoll nur mitsenden, wenn es sich geändert hat (hält die Abfrage klein und schnell)
+        if ($logRev !== $rev) {
+            $data['log'] = [];
+            foreach (array_slice(json_decode($raw, true) ?: [], 0, 500) as $e) {
+                $data['log'][] = $this->FormatLogEntry($e);
+            }
+        }
+        return $data;
     }
 
     private function InfoData(array $state): array

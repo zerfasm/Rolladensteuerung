@@ -6,9 +6,8 @@
   .r-badge { font-size: 0.75em; padding: 2px 8px; border-radius: 999px; background: rgba(127,127,127,0.2); }
   .r-badge.on { background: var(--accent-color); color: var(--on-accent-color); }
   .r-badge.err { background: var(--error-color, #d33); color: var(--on-error-color, #fff); }
-  .r-win { position: relative; flex: 1 1 140px; min-height: 110px; border: 5px solid rgba(127,127,127,0.55); border-top-width: 14px; border-radius: 6px; overflow: hidden; background: linear-gradient(180deg, #8fc3f2, #d6ebff); }
+  .r-win { position: relative; flex: 1 1 140px; min-height: 110px; border: 3px solid #333333; border-radius: 0; overflow: hidden; background: transparent; }
   .r-win.open-door { border-color: var(--accent-color); }
-  .r-cross { position: absolute; left: 50%; top: 0; bottom: 0; width: 3px; background: rgba(255,255,255,0.6); }
   .r-cover { position: absolute; left: 0; right: 0; top: 0; height: 0%; background-color: #ffffff; background-image: linear-gradient(0deg, rgba(130, 130, 130, 0.8) 70%, rgba(0, 0, 0, 0) 10%); background-size: 3px 5px; }
   .r-pos { display: flex; justify-content: space-between; align-items: baseline; }
   .r-pos b { font-size: 1.9em; }
@@ -31,7 +30,7 @@
     <span class="r-name" id="name">Rollladen</span>
     <span class="r-badges" id="badges"></span>
   </div>
-  <div class="r-win" id="win"><div class="r-cover" id="cover"></div><div class="r-cross"></div></div>
+  <div class="r-win" id="win"><div class="r-cover" id="cover"></div></div>
   <div class="r-pos"><b id="pos">0 %</b><span class="r-muted" id="motion"></span></div>
   <input class="r-slider" id="slider" type="range" min="0" max="100" step="5" aria-label="Position in Prozent (100 = offen)">
   <div class="r-btns">
@@ -45,29 +44,53 @@
   <div class="r-log" id="log"></div>
 </div>
 <script>
-  var shown = 0, anim = null, sliding = false, current = null;
-
-  function send(cmd, value) {
-    requestAction('Visu', JSON.stringify({ cmd: cmd, value: value || 0 }));
-  }
+  var shown = 0, anim = null, sliding = false, current = null, pending = 0;
 
   function draw(p) {
     shown = p;
     document.getElementById('cover').style.height = (100 - p) + '%';
-    document.getElementById('pos').textContent = Math.round(p) + ' %';
-    if (!sliding) { document.getElementById('slider').value = Math.round(p); }
+    if (!sliding) { document.getElementById('pos').textContent = Math.round(p) + ' %'; }
   }
-
-  function animateTo(target, seconds) {
-    if (anim) { cancelAnimationFrame(anim.id); anim = null; }
-    var from = shown, start = performance.now(), ms = Math.max(1, seconds * 1000);
-    anim = { target: target };
-    function step(now) {
-      var k = Math.min(1, (now - start) / ms);
-      draw(from + (target - from) * k);
-      if (k < 1 && anim) { anim.id = requestAnimationFrame(step); } else { anim = null; }
+  function curPos() {
+    if (!anim) { return shown; }
+    var k = Math.min(1, (performance.now() - anim.t0) / anim.ms);
+    return anim.from + (anim.to - anim.from) * k;
+  }
+  function animateTo(target, ms, mid) {
+    var run = !anim;
+    anim = { from: curPos(), to: target, t0: performance.now(), ms: Math.max(1, ms), mid: mid || null };
+    if (run) { requestAnimationFrame(step); }
+  }
+  function step() {
+    if (!anim) { return; }
+    var k = Math.min(1, (performance.now() - anim.t0) / anim.ms);
+    draw(anim.from + (anim.to - anim.from) * k);
+    if (k >= 1) { anim = null; } else { requestAnimationFrame(step); }
+  }
+  // Serverstand übernehmen: von der gezeigten Stelle aus weiter, kein Zurückspringen
+  function sync(d) {
+    if (pending && performance.now() < pending.until && (!d.mv || d.mv.id === pending.old)) { return; }
+    pending = 0;
+    if (d.mv) {
+      if (!anim || anim.mid !== d.mv.id) { animateTo(d.mv.to, Math.max(300, (d.mv.dur - d.mv.elapsed) * 1000), d.mv.id); }
+      return;
     }
-    anim.id = requestAnimationFrame(step);
+    if (anim) { if (anim.to !== d.pos) { animateTo(d.pos, 400); } }
+    else if (Math.abs(d.pos - shown) >= 0.5) { animateTo(d.pos, 400); }
+  }
+  function send(cmd, value) {
+    var d = current;
+    if (d) {
+      var target = cmd === 'up' ? 100 : (cmd === 'down' ? 0 : (cmd === 'vent' ? d.vent : (cmd === 'pos' ? value : null)));
+      var old = (d.mv || {}).id || null;
+      if (cmd === 'stop') { animateTo(curPos(), 1, 'local'); pending = { until: performance.now() + 3000, old: old }; }
+      else if (target != null) {
+        var from = curPos(), secs = (target >= from ? d.tUp : d.tDown) || 20;
+        animateTo(target, Math.abs(target - from) / 100 * secs * 1000, 'local');
+        pending = { until: performance.now() + 4000, old: old };
+      }
+    }
+    requestAction('Visu', JSON.stringify({ cmd: cmd, value: value || 0 }));
   }
 
   function esc(t) {
@@ -95,11 +118,8 @@
       t += '<button class="r-tog" data-key="__clear" aria-pressed="true"><span>Handbetrieb aufheben</span><span class="r-track"></span></button>';
     }
     document.getElementById('toggles').innerHTML = t;
-    if (d.target >= 0 && d.remaining > 0 && !anim) {
-      animateTo(d.target, d.remaining);
-    } else if (!anim && Math.abs(d.pos - shown) >= 1) {
-      animateTo(d.pos, 0.4);
-    }
+    if (!sliding) { document.getElementById('slider').value = Math.round(d.mv ? d.mv.to : d.pos); }
+    sync(d);
   }
 
   function renderLog(list) {
@@ -114,23 +134,14 @@
     var d = typeof data === 'string' ? JSON.parse(data) : data;
     switch (d.type) {
       case 'full':
-        draw(d.pos);
+        if (!current) { draw(d.mv && d.mv.dur > 0 ? d.mv.from + (d.mv.to - d.mv.from) * Math.min(1, d.mv.elapsed / d.mv.dur) : d.pos); }
         renderState(d);
         renderLog(d.log);
         break;
       case 'state':
         renderState(d);
         break;
-      case 'move':
-        draw(d.from);
-        animateTo(d.to, d.duration);
-        break;
-      case 'pos':
-        if (!anim || Math.abs(anim.target - d.pos) > 2) { animateTo(d.pos, 0.4); }
-        break;
-      case 'stop':
-        if (anim) { cancelAnimationFrame(anim.id); anim = null; }
-        break;
+      // 'move', 'pos', 'stop' (alte Nachrichten) werden ignoriert: 'state' enthält alles
     }
   }
 
