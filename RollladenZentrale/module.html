@@ -1,0 +1,411 @@
+<style>
+  .z-root { display: flex; flex-direction: column; gap: 12px; box-sizing: border-box; font-family: inherit; }
+  .z-chips { display: flex; flex-wrap: wrap; gap: 6px; font-size: 0.8em; }
+  .z-chip { padding: 3px 10px; border-radius: 999px; background: rgba(127,127,127,0.2); }
+  .z-chip.warn { background: var(--error-color, #d33); color: var(--on-error-color, #fff); font-weight: 600; }
+  .z-main { display: flex; flex-wrap: wrap; gap: 12px; }
+  .z-left { flex: 999 1 420px; min-width: 0; display: flex; flex-direction: column; gap: 12px; }
+  .z-right { flex: 1 1 260px; display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 12px; background: rgba(127,127,127,0.1); }
+  .z-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(56px, 1fr)); gap: 10px; align-items: start; }
+  .z-grid .z-card { grid-column: span 2; }
+  .z-card .nm { white-space: nowrap; }
+  .z-card .nm > span:first-child { overflow: hidden; text-overflow: ellipsis; }
+  .z-card[data-shape="gross"] { grid-column: span 3; }
+  .z-dwin { display: flex; justify-content: center; }
+  .z-dwin .z-win { width: 100%; height: 120px; box-sizing: border-box; }
+  .z-dwin[data-shape="gross"] .z-win { height: 110px; }
+  .z-dwin[data-shape="tuer"] .z-win { width: 45%; height: 200px; }
+  .z-dwin[data-shape="schiebe"] .z-win, .z-dwin[data-shape="fest"] .z-win, .z-dwin[data-shape="haustuer"] .z-win { width: 70%; height: 200px; }
+  .z-card[data-shape="gross"] .z-win { height: 76px; }
+  .z-card[data-shape="tuer"] .z-win, .z-card[data-shape="schiebe"] .z-win, .z-card[data-shape="fest"] .z-win, .z-card[data-shape="haustuer"] .z-win { height: 132px; }
+  .z-card[data-shape="tuer"] .z-win { width: 66%; align-self: center; box-sizing: border-box; }
+  [data-shape="tuer"] .z-win::before, [data-shape="schiebe"] .z-win::before { content: ''; position: absolute; top: 55%; width: 4px; height: 16px; border-radius: 2px; background: #8a93a3; }
+  [data-shape="tuer"] .z-win::before { right: 10%; }
+  [data-shape="schiebe"] .z-win::before { left: 10%; }
+  [data-shape="schiebe"] .z-win::after { content: '⇄'; position: absolute; left: 0; right: 0; bottom: 6px; text-align: center; font-size: 15px; color: #5b6577; }
+  [data-shape="haustuer"] .z-win { background: linear-gradient(180deg, #8e96a3, #6f7785); border-color: #555c68; }
+  [data-shape="haustuer"] .z-win.door { border-color: var(--accent-color); }
+  [data-shape="haustuer"] .z-win::before { content: ''; position: absolute; right: 12%; top: 52%; width: 6px; height: 18px; border-radius: 3px; background: #e3e6eb; }
+  .z-card { font: inherit; color: inherit; text-align: left; cursor: pointer; border: 2px solid transparent; border-radius: 12px; padding: 8px; background: rgba(127,127,127,0.12); display: flex; flex-direction: column; gap: 6px; }
+  .z-card.sel { border-color: var(--accent-color); }
+  .z-card .nm { font-weight: 600; font-size: 0.9em; display: flex; justify-content: space-between; gap: 4px; }
+  .z-dot { width: 8px; height: 8px; border-radius: 4px; background: var(--accent-color); flex: none; margin-top: 5px; }
+  .z-dot.off { background: rgba(127,127,127,0.6); }
+  .z-dot.err { background: var(--error-color, #d33); }
+  .z-win { position: relative; height: 70px; border: 3px solid rgba(127,127,127,0.55); border-radius: 4px; overflow: hidden; background: linear-gradient(180deg, #8fc3f2, #d6ebff); }
+  .z-win.door { border-color: var(--accent-color); }
+  .z-cover { position: absolute; left: 0; right: 0; top: 0; height: 0%; background: repeating-linear-gradient(180deg, #8d9ab0 0 6px, #6a778c 6px 8px); }
+  .z-next { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: 10px; background: rgba(127,127,127,0.12); font-size: 0.85em; }
+  .z-next .h { font-size: 0.8em; font-weight: 700; text-transform: uppercase; opacity: 0.7; letter-spacing: 0.03em; }
+  .z-next .row { display: flex; justify-content: space-between; gap: 8px; }
+  .z-next .t { font-weight: 700; font-size: 1.15em; white-space: nowrap; }
+  .z-next .r { opacity: 0.7; text-align: right; margin-top: -4px; }
+  .z-next .dn { color: #d08a1a; }
+  .z-next .up { color: #2f8f4e; }
+  .z-small { font-size: 0.75em; opacity: 0.75; min-height: 1.2em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .z-btns { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+  .z-btn { font: inherit; font-weight: 600; min-height: 40px; border-radius: 10px; border: 1px solid rgba(127,127,127,0.4); background: rgba(127,127,127,0.15); color: inherit; cursor: pointer; }
+  .z-btn:active { background: var(--accent-color); color: var(--on-accent-color); }
+  .z-togs { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 6px; }
+  .z-tog { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 36px; font: inherit; font-size: 0.85em; color: inherit; background: rgba(127,127,127,0.12); border: 0; border-radius: 10px; padding: 4px 10px; cursor: pointer; text-align: left; }
+  .z-track { flex: none; width: 34px; height: 20px; border-radius: 10px; background: rgba(127,127,127,0.45); position: relative; }
+  .z-track::after { content: ''; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 8px; background: #fff; transition: left 0.2s; }
+  .z-tog[aria-pressed="true"] .z-track { background: var(--accent-color); }
+  .z-tog[aria-pressed="true"] .z-track::after { left: 16px; }
+  .z-h { font-weight: 600; margin: 0; }
+  .z-big { font-size: 1.7em; font-weight: 700; }
+  .z-filter { display: flex; flex-wrap: wrap; gap: 6px; }
+  .z-pill { font: inherit; font-size: 0.8em; border-radius: 999px; border: 1px solid rgba(127,127,127,0.4); background: none; color: inherit; padding: 4px 12px; cursor: pointer; min-height: 32px; }
+  .z-pill.on { background: var(--accent-color); color: var(--on-accent-color); border-color: var(--accent-color); }
+  .z-log { max-height: 260px; overflow-y: auto; font-size: 0.8em; display: flex; flex-direction: column; }
+  .z-log div { display: grid; grid-template-columns: 110px minmax(180px, max-content) minmax(0, 1fr); gap: 8px; padding: 4px 0; border-bottom: 1px solid rgba(127,127,127,0.2); }
+  .z-log .t { opacity: 0.7; white-space: nowrap; }
+  .z-log b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .z-table td.nm, .z-table td:first-child { white-space: nowrap; }
+  .z-log .e { color: var(--error-color, #d33); }
+  .z-short { padding: 10px 12px; border-radius: 12px; background: rgba(127,127,127,0.1); }
+  .z-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .z-link { font: inherit; font-size: 0.85em; color: var(--accent-color); background: none; border: 0; cursor: pointer; padding: 6px 0; }
+  .z-full { display: none; flex-direction: column; gap: 10px; }
+  .z-root.full .z-full { display: flex; }
+  .z-root.full .z-main, .z-root.full .z-short { display: none; }
+  .z-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; }
+  .z-sel { font: inherit; font-size: 0.85em; color: inherit; background: rgba(127,127,127,0.15); border: 1px solid rgba(127,127,127,0.4); border-radius: 8px; padding: 4px 8px; min-height: 32px; }
+  .z-sel option { color: #000; }
+  .z-tablewrap { overflow: auto; max-height: 520px; }
+  .z-table { width: 100%; border-collapse: collapse; font-size: 0.82em; }
+  .z-table th { text-align: left; font-size: 0.8em; text-transform: uppercase; opacity: 0.7; padding: 6px 8px; position: sticky; top: 0; background: var(--card-color, rgba(30,30,30,0.95)); }
+  .z-table td { padding: 6px 8px; border-top: 1px solid rgba(127,127,127,0.2); vertical-align: top; }
+  .z-table .nm { font-weight: 600; }
+  .z-res::before { content: ''; display: inline-block; width: 7px; height: 7px; border-radius: 4px; margin-right: 6px; background: #3c3; }
+  .z-res.err::before { background: var(--error-color, #d33); }
+  .z-res.warn::before { background: #e9a23b; }
+</style>
+<div class="z-root">
+  <div class="z-chips" id="chips"></div>
+  <div class="z-main">
+    <div class="z-left">
+      <div class="z-grid" id="grid"></div>
+      <div class="z-btns">
+        <button class="z-btn" data-central="0">Alle auf</button>
+        <button class="z-btn" data-central="1">Stopp</button>
+        <button class="z-btn" data-central="2">Alle ab</button>
+        <button class="z-btn" data-central="3">Lüften</button>
+      </div>
+      <div class="z-togs" id="globals"></div>
+      <div class="z-short">
+        <div class="z-head"><p class="z-h">Letzte Ereignisse</p><button class="z-link" id="openLog">Protokoll öffnen</button></div>
+        <div class="z-log" id="log"></div>
+      </div>
+    </div>
+    <div class="z-right" id="detail"></div>
+  </div>
+  <div class="z-full">
+    <div class="z-head"><p class="z-h">Protokoll</p><button class="z-link" id="closeLog">Zurück zur Hausübersicht</button></div>
+    <div class="z-bar">
+      <div class="z-filter" id="filter"></div>
+      <div class="z-filter">
+        <select class="z-sel" id="fShutter" aria-label="Rollladen"></select>
+        <select class="z-sel" id="fRange" aria-label="Zeitraum">
+          <option value="1">Heute</option>
+          <option value="7">7 Tage</option>
+          <option value="30">30 Tage</option>
+          <option value="0" selected>Alle</option>
+        </select>
+      </div>
+    </div>
+    <div class="z-tablewrap">
+      <table class="z-table">
+        <thead><tr><th>Zeit</th><th>Rollladen</th><th>Aktion</th><th>Grund</th><th>Auslöser</th><th>Ergebnis</th></tr></thead>
+        <tbody id="logTable"></tbody>
+      </table>
+    </div>
+    <span class="z-small" id="logCount"></span>
+  </div>
+</div>
+<script>
+  var shutters = {}, order = [], sel = null, logList = [], kind = 'Alle', anims = {}, pending = {}, logRev = '', raf = null;
+  var KINDS = ['Alle', 'Fahrten', 'Sicherheit', 'Fehler', 'Planwechsel'];
+
+  function esc(t) { var d = document.createElement('div'); d.textContent = t == null ? '' : String(t); return d.innerHTML; }
+
+  // ---- Bewegung: eine Quelle, ein Zeichenweg für Kachel UND Bedienfeld ----
+  function now() { return performance.now(); }
+  function curPos(id) {
+    var a = anims[id], s = shutters[id];
+    if (!a) { return s ? s.shown : 0; }
+    var k = Math.min(1, (now() - a.t0) / a.ms);
+    return a.from + (a.to - a.from) * k;
+  }
+  function startAnim(id, to, ms, mid) {
+    if (!shutters[id]) { return; }
+    anims[id] = { from: curPos(id), to: to, t0: now(), ms: Math.max(1, ms), mid: mid || null };
+    if (!raf) { raf = requestAnimationFrame(frame); }
+  }
+  function frame() {
+    raf = null;
+    var t = now();
+    Object.keys(anims).forEach(function (id) {
+      var a = anims[id], k = Math.min(1, (t - a.t0) / a.ms);
+      setCover(+id, a.from + (a.to - a.from) * k);
+      if (k >= 1) { delete anims[id]; }
+    });
+    if (Object.keys(anims).length) { raf = requestAnimationFrame(frame); }
+  }
+  // für die Abfrage: läuft gerade etwas? Dann schneller nachfragen
+  function visuBusy() {
+    return Object.keys(anims).length > 0 || Object.keys(pending).length > 0 || order.some(function (id) { return shutters[id] && shutters[id].mv; });
+  }
+
+  // Startstellung beim ersten Laden: bei laufender Fahrt die aktuelle Zwischenstellung
+  function initialPos(d) {
+    var m = d.mv;
+    if (!m || !(m.dur > 0)) { return d.pos; }
+    return m.from + (m.to - m.from) * Math.min(1, m.elapsed / m.dur);
+  }
+
+  function setCover(id, p) {
+    var s = shutters[id]; if (!s) { return; }
+    s.shown = p;
+    var h = (100 - p) + '%', txt = Math.round(p) + ' %';
+    var c = document.getElementById('cov-' + id); if (c) { c.style.height = h; }
+    var t = document.getElementById('pos-' + id); if (t) { t.textContent = txt; }
+    if (id === sel) {
+      var b = document.getElementById('d-cover'); if (b) { b.style.height = h; }
+      var bp = document.getElementById('d-pos'); if (bp) { bp.textContent = txt + ' offen'; }
+    }
+  }
+
+  // Serverstand übernehmen, ohne Sprung: immer von der gerade gezeigten Stelle aus weiterfahren
+  function sync(id) {
+    var d = shutters[id], mv = d.mv;
+    var p = pending[id];
+    if (p && now() < p.until && (!mv || mv.id === p.old)) { return; } // eigener Befehl ist unterwegs, alte Antwort ignorieren
+    delete pending[id];
+    if (mv) {
+      var a = anims[id];
+      if (!a || a.mid !== mv.id) {
+        startAnim(id, mv.to, Math.max(300, (mv.dur - mv.elapsed) * 1000), mv.id);
+      }
+      return;
+    }
+    var a2 = anims[id];
+    if (a2) {
+      if (a2.to !== d.pos) { startAnim(id, d.pos, 400, null); }
+    } else if (Math.abs(d.shown - d.pos) >= 0.5) {
+      startAnim(id, d.pos, 400, null);
+    }
+  }
+
+  // sofortige Reaktion auf Tippen, bevor die Antwort vom Server da ist
+  function optimistic(id, c, v) {
+    var d = shutters[id]; if (!d) { return; }
+    var target = null, old = (shutters[id].mv || {}).id || null;
+    if (c === 'up') { target = 100; } else if (c === 'down') { target = 0; }
+    else if (c === 'vent') { target = d.vent; } else if (c === 'pos') { target = v; }
+    if (c === 'stop') {
+      startAnim(id, curPos(id), 1, 'local');
+      pending[id] = { until: now() + 3000, old: old };
+      return;
+    }
+    if (target == null || isNaN(target)) { return; }
+    var from = curPos(id), secs = (target >= from ? d.tUp : d.tDown) || 20;
+    startAnim(id, target, Math.abs(target - from) / 100 * secs * 1000, 'local');
+    pending[id] = { until: now() + 4000, old: old };
+  }
+
+  function cmd(id, c, v) {
+    optimistic(id, c, v);
+    requestAction('VisuShutter', JSON.stringify({ id: id, cmd: c, value: v || 0 }));
+  }
+
+  function updateShutter(d, initial) {
+    var old = shutters[d.id];
+    d.shown = old ? curPos(d.id) : initialPos(d);
+    shutters[d.id] = d;
+    if (order.indexOf(d.id) < 0) { order.push(d.id); }
+    if (initial || !old) { renderGrid(); } else { renderCard(d.id); }
+    sync(d.id);
+    if (d.id === sel) { renderDetail(); }
+  }
+
+  function cardHtml(d) {
+    var dot = d.error ? 'err' : (d.auto ? '' : 'off');
+    var motion = d.moving === 1 ? 'fährt auf · ' : (d.moving === 2 ? 'fährt ab · ' : '');
+    return '<span class="nm"><span>' + esc(d.name) + '</span><span class="z-dot ' + dot + '"></span></span>' +
+      '<span class="z-win' + (d.window === 2 ? ' door' : '') + '"><span class="z-cover" id="cov-' + d.id + '" style="height:' + (100 - d.shown) + '%"></span></span>' +
+      '<span><b id="pos-' + d.id + '">' + Math.round(d.shown) + ' %</b></span>' +
+      '<span class="z-small">' + esc(motion + d.status) + '</span>';
+  }
+
+  function renderGrid() {
+    var g = document.getElementById('grid'), h = '';
+    order.forEach(function (id) {
+      h += '<button class="z-card' + (id === sel ? ' sel' : '') + '" id="card-' + id + '" data-id="' + id + '" data-shape="' + esc(shutters[id].shape || 'normal') + '" title="' + esc(shutters[id].name) + '">' + cardHtml(shutters[id]) + '</button>';
+    });
+    g.innerHTML = h;
+  }
+
+  function renderCard(id) {
+    var el = document.getElementById('card-' + id);
+    if (el) { el.innerHTML = cardHtml(shutters[id]); el.classList.toggle('sel', id === sel); } else { renderGrid(); }
+  }
+
+  function renderDetail() {
+    var el = document.getElementById('detail');
+    if (document.activeElement && document.activeElement.id === 'd-slider') { return; }
+    if (sel === null || !shutters[sel]) { el.innerHTML = '<p class="z-small">Rollladen antippen, um ihn zu bedienen.</p>'; return; }
+    var d = shutters[sel];
+    var h = '<p class="z-h">' + esc(d.name) + '</p>' +
+      '<div class="z-dwin" data-shape="' + esc(d.shape || 'normal') + '"><div class="z-win' + (d.window === 2 ? ' door' : '') + '"><div class="z-cover" id="d-cover" style="height:' + (100 - d.shown) + '%"></div></div></div>' +
+      '<div class="z-big" id="d-pos">' + Math.round(d.shown) + ' % offen</div>' +
+      '<input type="range" id="d-slider" min="0" max="100" step="5" value="' + Math.round(d.mv ? d.mv.to : d.pos) + '" aria-label="Position in Prozent" style="width:100%;accent-color:var(--accent-color)">' +
+      '<div class="z-btns"><button class="z-btn" data-c="up">Auf</button><button class="z-btn" data-c="stop">Stopp</button><button class="z-btn" data-c="down">Ab</button><button class="z-btn" data-c="vent">Lüften</button></div>';
+    if (d.next && d.next.length) {
+      h += '<div class="z-next"><span class="h">Nächste Fahrten</span>';
+      d.next.forEach(function (n) {
+        var up = n.dir === 'open';
+        h += '<div class="row"><span><span class="' + (up ? 'up">▲' : 'dn">▼') + '</span> ' + (up ? 'Öffnen' : 'Schließen') + '</span><span class="t">' + esc(n.when) + '</span></div>' +
+          '<div class="r">' + esc(n.reason) + ', auf ' + esc(n.pos) + ' %</div>';
+      });
+      h += '</div>';
+    }
+    (d.toggles || []).forEach(function (t) {
+      h += '<button class="z-tog" data-t="' + esc(t.key) + '" aria-pressed="' + (t.on ? 'true' : 'false') + '"><span>' + esc(t.label) + '</span><span class="z-track"></span></button>';
+    });
+    if (d.manual) { h += '<button class="z-tog" data-t="__clear" aria-pressed="true"><span>Handbetrieb aufheben</span><span class="z-track"></span></button>'; }
+    h += '<span class="z-small">Status: ' + esc(d.status) + '</span>';
+    el.innerHTML = h;
+    fitDetail();
+    var s = document.getElementById('d-slider');
+    s.addEventListener('change', function () { cmd(sel, 'pos', parseInt(s.value, 10)); s.blur(); });
+  }
+
+  // Fenster im Bedienfeld: gleiches Seitenverhältnis wie in der Kachel, nur größer
+  function fitDetail() {
+    var src = document.querySelector('#card-' + sel + ' .z-win');
+    var box = document.querySelector('#detail .z-dwin');
+    var win = box ? box.querySelector('.z-win') : null;
+    if (!src || !win || !src.offsetHeight) { return; }
+    var r = src.offsetWidth / src.offsetHeight;
+    var w = Math.min(box.clientWidth, 220 * r);
+    win.style.width = Math.round(w) + 'px';
+    win.style.height = Math.round(w / r) + 'px';
+  }
+  window.addEventListener('resize', fitDetail);
+
+  function renderInfo(info) {
+    var h = '';
+    (info.warnings || []).forEach(function (w) { h += '<span class="z-chip warn">' + esc(w) + '</span>'; });
+    (info.chips || []).forEach(function (c) { if (c) { h += '<span class="z-chip">' + esc(c) + '</span>'; } });
+    document.getElementById('chips').innerHTML = h;
+    var g = '';
+    (info.toggles || []).forEach(function (t) {
+      g += '<button class="z-tog" data-g="' + esc(t.key) + '" aria-pressed="' + (t.on ? 'true' : 'false') + '"><span>' + esc(t.label) + '</span><span class="z-track"></span></button>';
+    });
+    document.getElementById('globals').innerHTML = g;
+  }
+
+  function resClass(r) { return r === 'Fehler' ? 'err' : ((r === 'Warnung' || r === 'gestoppt') ? 'warn' : ''); }
+
+  function filtered() {
+    var who = document.getElementById('fShutter').value;
+    var days = parseInt(document.getElementById('fRange').value, 10);
+    var from = 0;
+    if (days > 0) { var d = new Date(); d.setHours(0, 0, 0, 0); from = d.getTime() / 1000 - (days - 1) * 86400; }
+    return logList.filter(function (e) {
+      return (kind === 'Alle' || e.kind === kind) && (who === '' || e.name === who) && (!from || (e.ts || 0) >= from);
+    });
+  }
+
+  function renderLog() {
+    // kurze Liste in der Hausübersicht
+    var h = '';
+    logList.slice(0, 5).forEach(function (e) {
+      h += '<div><span class="t">' + esc(e.t) + '</span><b>' + esc(e.name) + '</b><span class="' + (e.result === 'Fehler' ? 'e' : '') + '">' + esc(e.action) + ' · ' + esc(e.reason) + '</span></div>';
+    });
+    document.getElementById('log').innerHTML = h || '<span class="z-small">Keine Einträge.</span>';
+
+    // Filter
+    var f = '';
+    KINDS.forEach(function (k) { f += '<button class="z-pill' + (k === kind ? ' on' : '') + '" data-k="' + k + '">' + k + '</button>'; });
+    document.getElementById('filter').innerHTML = f;
+    var sh = document.getElementById('fShutter'), cur = sh.value, names = [];
+    logList.forEach(function (e) { if (names.indexOf(e.name) < 0) { names.push(e.name); } });
+    names.sort();
+    var o = '<option value="">Alle Rollläden</option>';
+    names.forEach(function (n) { o += '<option value="' + esc(n) + '"' + (n === cur ? ' selected' : '') + '>' + esc(n) + '</option>'; });
+    sh.innerHTML = o;
+
+    // Tabelle
+    var list = filtered(), t = '';
+    list.forEach(function (e) {
+      t += '<tr><td>' + esc(e.t) + '</td><td class="nm">' + esc(e.name) + '</td><td>' + esc(e.action) + '</td><td>' + esc(e.reason) + '</td><td>' + esc(e.src) + '</td><td><span class="z-res ' + resClass(e.result) + '">' + esc(e.result) + '</span></td></tr>';
+    });
+    document.getElementById('logTable').innerHTML = t || '<tr><td colspan="6" class="z-small">Keine Einträge für diesen Filter.</td></tr>';
+    document.getElementById('logCount').textContent = list.length + ' von ' + logList.length + ' Einträgen';
+  }
+
+  function handleMessage(data) {
+    var m = typeof data === 'string' ? JSON.parse(data) : data;
+    switch (m.type) {
+      case 'full':
+        var ids = (m.shutters || []).map(function (s) { return s.id; });
+        var shapes = (m.shutters || []).map(function (s) { return s.shape || 'normal'; }).join(',');
+        var same = ids.join(',') === order.join(',') && shapes === order.map(function (id) { return shutters[id].shape || 'normal'; }).join(',');
+        if (same) {
+          (m.shutters || []).forEach(function (s) { updateShutter(s, false); });
+        } else {
+          var oldShown = {};
+          order.forEach(function (id) { oldShown[id] = curPos(id); });
+          shutters = {}; order = []; anims = {};
+          (m.shutters || []).forEach(function (s) { s.shown = (s.id in oldShown) ? oldShown[s.id] : initialPos(s); shutters[s.id] = s; order.push(s.id); });
+          if ((sel === null || !shutters[sel]) && order.length) { sel = order[0]; }
+          renderGrid();
+          order.forEach(sync);
+          renderDetail();
+        }
+        renderInfo(m.info || {});
+        if (m.log) { logList = m.log; logRev = m.logRev || ''; renderLog(); }
+        break;
+      case 'info':
+        renderInfo(m.info || {});
+        break;
+      case 'shutter':
+        updateShutter(m.shutter, false);
+        break;
+      case 'log':
+        logRev = '';
+        logList.unshift(m.entry);
+        if (logList.length > 500) { logList.pop(); }
+        renderLog();
+        break;
+    }
+  }
+
+  document.getElementById('grid').addEventListener('click', function (ev) {
+    var c = ev.target.closest('.z-card'); if (!c) { return; }
+    sel = parseInt(c.getAttribute('data-id'), 10);
+    renderGrid(); renderDetail();
+  });
+  setTimeout(fitDetail, 50);
+  document.getElementById('detail').addEventListener('click', function (ev) {
+    var b = ev.target.closest('[data-c]');
+    if (b) { cmd(sel, b.getAttribute('data-c')); return; }
+    var t = ev.target.closest('[data-t]');
+    if (t) { var k = t.getAttribute('data-t'); cmd(sel, k === '__clear' ? 'clearManual' : 'toggle:' + k); }
+  });
+  document.querySelectorAll('[data-central]').forEach(function (b) {
+    b.addEventListener('click', function () { requestAction('Zentral', parseInt(b.getAttribute('data-central'), 10)); });
+  });
+  document.getElementById('globals').addEventListener('click', function (ev) {
+    var t = ev.target.closest('[data-g]'); if (t) { requestAction('VisuToggle', t.getAttribute('data-g')); }
+  });
+  document.getElementById('filter').addEventListener('click', function (ev) {
+    var p = ev.target.closest('[data-k]'); if (p) { kind = p.getAttribute('data-k'); renderLog(); }
+  });
+  document.getElementById('fShutter').addEventListener('change', renderLog);
+  document.getElementById('fRange').addEventListener('change', renderLog);
+  document.getElementById('openLog').addEventListener('click', function () { document.querySelector('.z-root').classList.add('full'); });
+  document.getElementById('closeLog').addEventListener('click', function () { document.querySelector('.z-root').classList.remove('full'); });
+</script>
