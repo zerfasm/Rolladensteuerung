@@ -1,4 +1,4 @@
-# Rollladensteuerung für IP-Symcon (Version 1.28)
+# Rollladensteuerung für IP-Symcon (Version 1.31)
 
 Autor: Zerfasm
 
@@ -51,6 +51,8 @@ Neu in 1.15: Das Bedienfeld rechts zeigt die gewählte Form des Rollladens (Fens
 Neu in 1.16: Fahrzeiten-Lesen für HomeMatic IP verbessert: sucht alle Kanäle des Aktors ab und versteht auch das HmIP-Format Einheit/Wert (*_UNIT / *_VALUE). Wird nichts gefunden, nennt die Meldung die vorhandenen Zeitparameter; alle Werte stehen zusätzlich im Debug-Fenster.
 
 Neu in 1.18: Rollladenpanzer in Mikes gewohnter Optik: weißer Grund mit grauen Lamellen (rgba(130,130,130,0.8), Raster 3 × 5 px).
+
+Neu in 1.31: Fensterausrichtung trägt Sonnenhöhe min UND max je Richtung ein (Nord 0–10°, Nord-Ost/Nord-West 5–35°, Ost/West 5–60°, Süd-Ost/Süd-West 10–65°, Süd 15–65°; max = höchster Sonnenstand in diesem Azimutbereich bei ca. 50° Nord). Werte bleiben änderbar. 1.29 und 1.30 verworfen.
 
 Neu in 1.28: Fensterausrichtung setzt auch die Sonnenhöhe: min 5° (Nord, Nord-Ost, Ost, West, Nord-West), 10° (Süd-Ost, Süd-West), 15° (Süd), max 90°. Werte bleiben änderbar.
 

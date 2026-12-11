@@ -310,10 +310,12 @@ class Rollladen extends IPSModule
         }
         $this->UpdateFormField('AzimuthFrom', 'value', $ranges[$Orientation][0]);
         $this->UpdateFormField('AzimuthTo', 'value', $ranges[$Orientation][1]);
-        // Sonnenhöhe: Ost/West-Seiten bekommen die tiefe Sonne frontal ab (ab 5°), Süd erst ab 15° (tiefe Wintersonne darf wärmen)
-        $elevMin = [1 => 5, 2 => 5, 3 => 5, 4 => 10, 5 => 15, 6 => 10, 7 => 5, 8 => 5][$Orientation];
-        $this->UpdateFormField('ElevationMin', 'value', $elevMin);
-        $this->UpdateFormField('ElevationMax', 'value', 90);
+        // Sonnenhöhe je Richtung (Deutschland, ca. 50° Nord):
+        // min: Ost/West bekommen die tiefe Sonne frontal ab (ab 5°), Süd-Ost/-West ab 10°, Süd ab 15° (Wintersonne darf wärmen)
+        // max: höchster Sonnenstand, den die Sonne in diesem Azimutbereich im Jahr erreicht (gerundet)
+        $elev = [1 => [0, 10], 2 => [5, 35], 3 => [5, 60], 4 => [10, 65], 5 => [15, 65], 6 => [10, 65], 7 => [5, 60], 8 => [5, 35]][$Orientation];
+        $this->UpdateFormField('ElevationMin', 'value', $elev[0]);
+        $this->UpdateFormField('ElevationMax', 'value', $elev[1]);
     }
 
     public function MoveTo(int $Position)
