@@ -34,7 +34,7 @@
   .z-dot.err { background: var(--error-color, #d33); }
   .z-win { position: relative; height: 70px; border: 3px solid rgba(127,127,127,0.55); border-radius: 4px; overflow: hidden; background: linear-gradient(180deg, #8fc3f2, #d6ebff); }
   .z-win.door { border-color: var(--accent-color); }
-  .z-cover { position: absolute; left: 0; right: 0; top: 0; height: 0%; background: repeating-linear-gradient(180deg, #8d9ab0 0 6px, #6a778c 6px 8px); }
+  .z-cover { position: absolute; left: 0; right: 0; top: 0; height: 0%; background-color: #ffffff; background-image: linear-gradient(0deg, rgba(130, 130, 130, 0.8) 70%, rgba(0, 0, 0, 0) 10%); background-size: 3px 5px; }
   .z-small { font-size: 0.75em; opacity: 0.75; min-height: 1.2em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .z-btns { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
   .z-btn { font: inherit; font-weight: 600; min-height: 40px; border-radius: 10px; border: 1px solid rgba(127,127,127,0.4); background: rgba(127,127,127,0.15); color: inherit; cursor: pointer; }
@@ -192,7 +192,7 @@
     var h = '<p class="z-h">' + esc(d.name) + '</p>' +
       '<div class="z-dwin" data-shape="' + esc(d.shape || 'normal') + '"><div class="z-win' + (d.window === 2 ? ' door' : '') + '"><div class="z-cover" id="d-cover" style="height:' + (100 - d.shown) + '%"></div></div></div>' +
       '<div class="z-big" id="d-pos">' + Math.round(d.shown) + ' % offen</div>' +
-      '<input type="range" id="d-slider" min="0" max="100" step="5" value="' + Math.round(d.pos) + '" aria-label="Position in Prozent" style="width:100%;accent-color:var(--accent-color)">' +
+      '<input type="range" id="d-slider" min="0" max="100" step="5" value="' + Math.round(d.target >= 0 ? d.target : d.pos) + '" aria-label="Position in Prozent" style="width:100%;accent-color:var(--accent-color)">' +
       '<div class="z-btns"><button class="z-btn" data-c="up">Auf</button><button class="z-btn" data-c="stop">Stopp</button><button class="z-btn" data-c="down">Ab</button><button class="z-btn" data-c="vent">Lüften</button></div>';
     (d.toggles || []).forEach(function (t) {
       h += '<button class="z-tog" data-t="' + esc(t.key) + '" aria-pressed="' + (t.on ? 'true' : 'false') + '"><span>' + esc(t.label) + '</span><span class="z-track"></span></button>';
@@ -260,12 +260,26 @@
     var m = typeof data === 'string' ? JSON.parse(data) : data;
     switch (m.type) {
       case 'full':
-        shutters = {}; order = [];
-        (m.shutters || []).forEach(function (s) { s.shown = s.pos; shutters[s.id] = s; order.push(s.id); });
-        if (sel === null && order.length) { sel = order[0]; }
-        renderGrid();
-        order.forEach(function (id) { var s = shutters[id]; if (s.target >= 0 && s.remaining > 0) { animateTo(id, s.target, s.remaining); } });
-        renderDetail();
+        var ids = (m.shutters || []).map(function (s) { return s.id; });
+        var shapes = (m.shutters || []).map(function (s) { return s.shape || 'normal'; }).join(',');
+        var same = ids.join(',') === order.join(',') && shapes === order.map(function (id) { return shutters[id].shape || 'normal'; }).join(',');
+        if (same) {
+          // gleiche Rollläden: nur aktualisieren, laufende Animationen und angezeigte Position behalten
+          (m.shutters || []).forEach(function (s) { updateShutter(s, false); });
+        } else {
+          var oldShown = {};
+          order.forEach(function (id) { oldShown[id] = shutters[id].shown; });
+          shutters = {}; order = [];
+          (m.shutters || []).forEach(function (s) { s.shown = (s.id in oldShown) ? oldShown[s.id] : s.pos; shutters[s.id] = s; order.push(s.id); });
+          if ((sel === null || !shutters[sel]) && order.length) { sel = order[0]; }
+          renderGrid();
+          order.forEach(function (id) {
+            var s = shutters[id];
+            if (s.target >= 0 && s.remaining > 0) { if (!anims[id] || anims[id].target !== s.target) { animateTo(id, s.target, s.remaining); } }
+            else if (!anims[id] && Math.abs(s.pos - s.shown) >= 1) { animateTo(id, s.pos, 0.4); }
+          });
+          renderDetail();
+        }
         renderInfo(m.info || {});
         logList = m.log || [];
         renderLog();

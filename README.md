@@ -1,4 +1,4 @@
-# Rollladensteuerung für IP-Symcon (Version 1.17)
+# Rollladensteuerung für IP-Symcon (Version 1.19)
 
 Autor: Zerfasm
 
@@ -50,7 +50,9 @@ Neu in 1.15: Das Bedienfeld rechts zeigt die gewählte Form des Rollladens (Fens
 
 Neu in 1.16: Fahrzeiten-Lesen für HomeMatic IP verbessert: sucht alle Kanäle des Aktors ab und versteht auch das HmIP-Format Einheit/Wert (*_UNIT / *_VALUE). Wird nichts gefunden, nennt die Meldung die vorhandenen Zeitparameter; alle Werte stehen zusätzlich im Debug-Fenster.
 
-Neu in 1.17: Rollladenpanzer wieder in den ursprünglichen blaugrauen Farben (Änderung aus 1.12 zurückgenommen).
+Neu in 1.18: Rollladenpanzer in Mikes gewohnter Optik: weißer Grund mit grauen Lamellen (rgba(130,130,130,0.8), Raster 3 × 5 px).
+
+Neu in 1.19: Übersicht und Bedienfeld laufen synchron; die regelmäßige Aktualisierung setzt laufende Animationen nicht mehr zurück, der Schieberegler zeigt das Fahrziel.
 
 Neu in 1.1: Öffnen und Schließen pro Rollladen nach Zentrale, Wochenplan, Sonnenaufgang/-untergang mit Versatz oder Kombination; Sommer/Winter-Umschaltung; optionale eigene Wochenpläne pro Rollladen.
 
