@@ -660,7 +660,7 @@ class RollladenZentrale extends IPSModule
             . '.z-card,.z-right,.z-short,.z-tog,.z-btn{background:#f2f4f8 !important;}'
             . '.z-btn{border-color:#d5dae3 !important;}.z-btn:active{background:var(--accent-color) !important;color:#fff !important;}'
             . '.z-chip{background:#eef1f6 !important;}.z-chip.warn{background:var(--error-color) !important;color:#fff !important;}'
-            . '.z-win{border-color:#b9c1cf !important;}.z-card[data-shape="haustuer"] .z-win{border-color:#555c68 !important;}'
+            . '.z-win{border-color:#b9c1cf !important;}[data-shape="haustuer"] .z-win{border-color:#555c68 !important;}'
             . '.z-tog[aria-pressed="false"] .z-track{background:#c9cfd9;}'
             . '.z-log div,.z-table td{border-color:#e4e8ee !important;}.z-table th{background:#ffffff !important;}'
             . '.z-sel{background:#fff !important;border-color:#cfd5df !important;}';

@@ -360,13 +360,14 @@ class Rollladen extends IPSModule
         // Kandidaten: eigener Kanal, dann die übrigen Kanäle des Geräts
         $serial = explode(':', $address)[0];
         $candidates = [$address];
-        for ($c = 0; $c <= 6; $c++) {
+        for ($c = 0; $c <= 10; $c++) {
             $a = $serial . ':' . $c;
             if (!in_array($a, $candidates, true)) {
                 $candidates[] = $a;
             }
         }
         $lastError = 'Parameter REFERENCE_RUNNING_TIME_* nicht gefunden';
+        $seen = [];
         foreach ($candidates as $a) {
             $set = $this->XmlRpc($url, $user, $pass, 'getParamset', [$a, 'MASTER']);
             if (isset($set['__error'])) {
@@ -376,13 +377,64 @@ class Rollladen extends IPSModule
                 }
                 continue;
             }
-            $up = $set['REFERENCE_RUNNING_TIME_BOTTOM_TOP'] ?? null;
-            $down = $set['REFERENCE_RUNNING_TIME_TOP_BOTTOM'] ?? null;
-            if (is_numeric($up) && is_numeric($down) && $up > 0 && $down > 0) {
-                return ['up' => (float) $up, 'down' => (float) $down, 'address' => $a];
+            $timeKeys = array_values(array_filter(array_keys($set), function ($k) {
+                return stripos($k, 'TIME') !== false || stripos($k, 'BOTTOM') !== false || stripos($k, 'TOP') !== false;
+            }));
+            foreach ($timeKeys as $tk) {
+                $seen[] = explode(':', $a)[1] . ':' . $tk;
+            }
+            if ($timeKeys) {
+                $this->SendDebug('CCU', $a . ' MASTER: ' . implode(', ', array_map(function ($k) use ($set) {
+                    return $k . '=' . (is_scalar($set[$k]) ? (string) $set[$k] : '?');
+                }, $timeKeys)), 0);
+            }
+            $up = $this->RunningTime($set, 'BOTTOM_TOP');
+            $down = $this->RunningTime($set, 'TOP_BOTTOM');
+            if ($up > 0 && $down > 0) {
+                return ['up' => $up, 'down' => $down, 'address' => $a];
             }
         }
+        if ($seen && strpos($lastError, 'nicht gefunden') !== false) {
+            $lastError .= ' (gefunden: Kanal ' . implode(', ', array_slice($seen, 0, 8)) . ')';
+        }
         return ['error' => $lastError];
+    }
+
+    /**
+     * Sucht die Fahrzeit einer Richtung im MASTER-Paramset. HomeMatic: REFERENCE_RUNNING_TIME_BOTTOM_TOP (Sekunden).
+     * HomeMatic IP legt Zeiten teils als Paar *_UNIT / *_VALUE ab (Einheit 0 = 100 ms, 1 = s, 2 = min, 3 = h).
+     */
+    private function RunningTime(array $set, string $dir): float
+    {
+        $preferred = ['REFERENCE_RUNNING_TIME_' . $dir, 'REFERENCE_RUN_TIME_' . $dir, 'RUNNING_TIME_' . $dir];
+        foreach ($preferred as $k) {
+            if (isset($set[$k]) && is_numeric($set[$k]) && $set[$k] > 0) {
+                return (float) $set[$k];
+            }
+            if (isset($set[$k . '_VALUE'], $set[$k . '_UNIT']) && is_numeric($set[$k . '_VALUE'])) {
+                return $this->UnitSeconds((float) $set[$k . '_VALUE'], (int) $set[$k . '_UNIT']);
+            }
+        }
+        // allgemeiner: irgendein Zeitparameter mit der Richtung im Namen
+        foreach ($set as $k => $v) {
+            if (stripos($k, $dir) === false || stripos($k, 'TIME') === false) {
+                continue;
+            }
+            if (preg_match('/_VALUE$/', $k)) {
+                $base = substr($k, 0, -6);
+                if (isset($set[$base . '_UNIT']) && is_numeric($v)) {
+                    return $this->UnitSeconds((float) $v, (int) $set[$base . '_UNIT']);
+                }
+            } elseif (!preg_match('/_UNIT$/', $k) && is_numeric($v) && $v > 0) {
+                return (float) $v;
+            }
+        }
+        return 0.0;
+    }
+
+    private function UnitSeconds(float $value, int $unit): float
+    {
+        return $value * ([0 => 0.1, 1 => 1, 2 => 60, 3 => 3600][$unit] ?? 1);
     }
 
     private function ConfigValue(array $conf, array $names)
