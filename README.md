@@ -1,4 +1,4 @@
-# Rollladensteuerung für IP-Symcon (Version 1.31)
+# Rollladensteuerung für IP-Symcon (Version 1.34)
 
 Autor: Zerfasm
 
@@ -52,6 +52,12 @@ Neu in 1.16: Fahrzeiten-Lesen für HomeMatic IP verbessert: sucht alle Kanäle d
 
 Neu in 1.18: Rollladenpanzer in Mikes gewohnter Optik: weißer Grund mit grauen Lamellen (rgba(130,130,130,0.8), Raster 3 × 5 px).
 
+Neu in 1.34: Homeoffice komplett entfernt (Wochenplan Homeoffice, Schalter „Homeoffice heute“, feste Homeoffice-Tage, „Homeoffice-Plan nutzen“). Beim Update werden die alten Homeoffice-Pläne und -Variablen gelöscht. Es gibt nur noch die Pläne Normal und Feiertag (Ferien = Feiertag).
+
+Neu in 1.33: Fensterausrichtung in Kompass-Reihenfolge (Manuell, Nord, Nord-Ost, Ost, Süd-Ost, Süd, Süd-West, West, Nord-West), übrige Listen alphabetisch.
+
+Neu in 1.32: Alle Auswahlfelder in den Formularen alphabetisch sortiert („Manuell“ bei der Fensterausrichtung bleibt oben). Gespeicherte Einstellungen bleiben unverändert.
+
 Neu in 1.31: Fensterausrichtung trägt Sonnenhöhe min UND max je Richtung ein (Nord 0–10°, Nord-Ost/Nord-West 5–35°, Ost/West 5–60°, Süd-Ost/Süd-West 10–65°, Süd 15–65°; max = höchster Sonnenstand in diesem Azimutbereich bei ca. 50° Nord). Werte bleiben änderbar. 1.29 und 1.30 verworfen.
 
 Neu in 1.28: Fensterausrichtung setzt auch die Sonnenhöhe: min 5° (Nord, Nord-Ost, Ost, West, Nord-West), 10° (Süd-Ost, Süd-West), 15° (Süd), max 90°. Werte bleiben änderbar.
@@ -87,7 +93,7 @@ Die Bibliothek enthält zwei Module:
 
 | Modul | Anzahl | Aufgabe |
 | --- | --- | --- |
-| Rollladen-Zentrale (`ROLZ_`) | 1 pro Haus | Wochenpläne, Feiertage/Ferien, Homeoffice, Tag/Nacht, Sonnenstand, Sturm, Alarm, Anwesenheit, Protokoll, Push, Hausübersicht als Kachel |
+| Rollladen-Zentrale (`ROLZ_`) | 1 pro Haus | Wochenpläne, Feiertage/Ferien, Tag/Nacht, Sonnenstand, Sturm, Alarm, Anwesenheit, Protokoll, Push, Hausübersicht als Kachel |
 | Rollladen (`ROL_`) | 1 pro Rollladen | Prioritätenlogik, Ansteuerung des Aktors, Handbetrieb mit Sperrzeit, Fehlerüberwachung, Bedienfeld als Kachel |
 
 Voraussetzung: IP-Symcon ab 7.1 (Kachel-Visualisierung mit HTML-SDK), getestet für Version 9.
@@ -125,12 +131,12 @@ Voraussetzung: IP-Symcon ab 7.1 (Kachel-Visualisierung mit HTML-SDK), getestet f
    - **Beschattung, Hitze, Frost:** Lux-Schwellen, Verzögerungen, Außentemperatur, Hitzeschwelle, Frostschwelle.
    - **Anwesenheit und Alarmanlage:** frei wählbare Variablen (Bool oder Zahl, Wert > 0 = aktiv, invertierbar).
    - **Sturm:** DWD-Warnvariable mit Schwelle (z. B. Warnstufe ≥ 2) und optional Windmesser in km/h.
-   - **Feiertage, Ferien, Homeoffice:** Bundesland (Standard Rheinland-Pfalz), zusätzliche freie Tage, Schulferien online, eigene Ferienliste, feste Homeoffice-Tage.
+   - **Feiertage, Ferien:** Bundesland (Standard Rheinland-Pfalz), zusätzliche freie Tage, Schulferien online, eigene Ferienliste.
    - **Funk, Protokoll, Meldungen:** Staffelung in Sekunden, Duty-Cycle-Variable der CCU, Protokollgröße, Visualisierung für Push-Meldungen.
-3. Unter der Zentrale entstehen drei **Wochenpläne** (Normal, Homeoffice, Feiertag). Doppelklick öffnet den Wochenplan-Editor.
+3. Unter der Zentrale entstehen zwei **Wochenpläne** (Normal, Feiertag). Doppelklick öffnet den Wochenplan-Editor.
    - Phase **Tag** = Zeitfenster, in dem hochgefahren werden darf.
    - Phase **Nacht** = Rollläden schließen (spätestens).
-   - Vorgaben: Normal Mo–Fr 06:30–21:30, Sa–So 08:00–22:00; Homeoffice Mo–Fr 07:30–21:30; Feiertag täglich 08:00–22:00.
+   - Vorgaben: Normal Mo–Fr 06:30–21:30, Sa–So 08:00–22:00; Feiertag täglich 08:00–22:00.
 
 ### 2.2 Rollläden anlegen (je Rollladen eine Instanz)
 
@@ -158,7 +164,7 @@ Voraussetzung: IP-Symcon ab 7.1 (Kachel-Visualisierung mit HTML-SDK), getestet f
 | Sonne + Wochenplan | Sonnenaufgang, aber frühestens laut Plan und spätestens um „spätestens um“ | Sonnenuntergang, aber spätestens laut Plan und frühestens um „frühestens um“ |
 
    - **Sommer und Winter unterscheiden:** Haken setzen und bei „Sommer ist“ wählen: **Sommerzeit (automatisch)**, das Modul berechnet die Zeitumstellung selbst (letzter Sonntag im März bis letzter Sonntag im Oktober), oder **eigener Zeitraum** (z. B. 01.04. bis 30.09.). Dann eigene Winter-Modi wählen. Beispiel: Sommer „Sonne ± Versatz“, Winter „nur Wochenplan“.
-   - **Eigene Wochenpläne:** Haken setzen, dann entstehen unter diesem Rollladen eigene Pläne Normal, Homeoffice und Feiertag (z. B. für Schlafzimmer). Ohne Haken gelten die Pläne der Zentrale.
+   - **Eigene Wochenpläne:** Haken setzen, dann entstehen unter diesem Rollladen eigene Pläne Normal und Feiertag (z. B. für Schlafzimmer). Ohne Haken gelten die Pläne der Zentrale.
    - **Später öffnen am Wochenende/Feiertag:** Zeitversatz in Minuten für kleine Abweichungen.
    - Die Variable **„Fahrzeiten heute“** zeigt, wann der Rollladen heute öffnet und schließt.
 7. **Beschattung:** Azimut-Bereich der Fassade (Ost ≈ 90°, Süd ≈ 180°, West ≈ 270°) und Sonnenhöhe min/max.
@@ -204,7 +210,7 @@ Danach zwei Begrenzungen, die nur nach oben korrigieren:
 - **Lüften** (gekipptes Fenster): nicht tiefer als Lüftungsposition, außer bei Sturm, Abwesenheit oder scharfer Alarmanlage.
 - **Aussperrschutz** (Tür/Fenster offen): nicht tiefer als Aussperrposition, immer, auch bei Sturm und „Alle ab“.
 
-**Welcher Wochenplan gilt:** Feiertag oder Ferien → Plan Feiertag; sonst Homeoffice heute → Plan Homeoffice (nur Rollläden mit „Homeoffice-Plan nutzen“); sonst Plan Normal. Hat ein Rollladen eigene Wochenpläne, nimmt er seinen eigenen Plan dieses Typs.
+**Welcher Wochenplan gilt:** Feiertag oder Ferien → Plan Feiertag; sonst Plan Normal. Hat ein Rollladen eigene Wochenpläne, nimmt er seinen eigenen Plan dieses Typs.
 
 **Tag oder Nacht** ergibt sich aus den Fahrzeiten des Rollladens (Abschnitt 2.2, Punkt 6). Vormittags zählt die Öffnen-Regel, nachmittags die Schließen-Regel.
 

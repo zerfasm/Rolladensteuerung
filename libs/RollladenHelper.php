@@ -115,15 +115,19 @@ trait RollladenHelper
         $this->EnsureFloatProfile('ROL.Degree', '°', 1, 'Sun');
     }
 
-    /** Legt fehlende Wochenpläne (Normal, Homeoffice, Feiertag) unter $parent an. */
+    /** Legt fehlende Wochenpläne (Normal, Feiertag) unter $parent an und entfernt den alten Homeoffice-Plan. */
     protected function CreatePlans(int $parent, string $script, int $pos): void
     {
         $defaults = [
             'Normal'     => [[31, [[0, 0, 0], [6, 30, 1], [21, 30, 0]]], [96, [[0, 0, 0], [8, 0, 1], [22, 0, 0]]]],
-            'Homeoffice' => [[31, [[0, 0, 0], [7, 30, 1], [21, 30, 0]]], [96, [[0, 0, 0], [8, 0, 1], [22, 0, 0]]]],
             'Feiertag'   => [[127, [[0, 0, 0], [8, 0, 1], [22, 0, 0]]]]
         ];
-        foreach (['Normal' => 'PlanNormal', 'Homeoffice' => 'PlanHomeoffice', 'Feiertag' => 'PlanFeiertag'] as $plan => $ident) {
+        // Homeoffice gibt es nicht mehr (ab 1.34): alten Plan löschen
+        $old = @IPS_GetObjectIDByIdent('PlanHomeoffice', $parent);
+        if ($old !== false && IPS_EventExists($old)) {
+            IPS_DeleteEvent($old);
+        }
+        foreach (['Normal' => 'PlanNormal', 'Feiertag' => 'PlanFeiertag'] as $plan => $ident) {
             $eid = @IPS_GetObjectIDByIdent($ident, $parent);
             if ($eid !== false) {
                 continue;
@@ -148,7 +152,7 @@ trait RollladenHelper
     /** Wochenplan-Ereignis unter $parent, false wenn nicht vorhanden. */
     protected function PlanEvent(int $parent, string $plan)
     {
-        $ident = ['Normal' => 'PlanNormal', 'Homeoffice' => 'PlanHomeoffice', 'Feiertag' => 'PlanFeiertag'][$plan] ?? 'PlanNormal';
+        $ident = ['Normal' => 'PlanNormal', 'Feiertag' => 'PlanFeiertag'][$plan] ?? 'PlanNormal';
         return @IPS_GetObjectIDByIdent($ident, $parent);
     }
 

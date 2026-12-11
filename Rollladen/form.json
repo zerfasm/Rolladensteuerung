@@ -19,16 +19,16 @@
                     "caption": "Gerätetyp",
                     "options": [
                         {
+                            "caption": "Benutzerdefiniert",
+                            "value": 2
+                        },
+                        {
                             "caption": "HomeMatic (LEVEL 1,0 = offen)",
                             "value": 0
                         },
                         {
                             "caption": "HomeMatic IP (LEVEL 1,0 = offen)",
                             "value": 1
-                        },
-                        {
-                            "caption": "Benutzerdefiniert",
-                            "value": 2
                         }
                     ]
                 },
@@ -64,20 +64,16 @@
                     "caption": "Darstellung in der Übersicht",
                     "options": [
                         {
-                            "caption": "Fenster normal",
-                            "value": 0
-                        },
-                        {
                             "caption": "Fenster groß",
                             "value": 1
                         },
                         {
-                            "caption": "Fenstertür",
-                            "value": 2
+                            "caption": "Fenster normal",
+                            "value": 0
                         },
                         {
-                            "caption": "Schiebetür (Flügel)",
-                            "value": 3
+                            "caption": "Fenstertür",
+                            "value": 2
                         },
                         {
                             "caption": "Festverglasung hoch (neben Schiebetür)",
@@ -86,6 +82,10 @@
                         {
                             "caption": "Haustür",
                             "value": 5
+                        },
+                        {
+                            "caption": "Schiebetür (Flügel)",
+                            "value": 3
                         }
                     ]
                 },
@@ -241,12 +241,12 @@
                     "caption": "Kontakttyp",
                     "options": [
                         {
-                            "caption": "Kontakt (Wert > 0 = offen)",
-                            "value": 0
-                        },
-                        {
                             "caption": "Drehgriff (0 = zu, 1 = gekippt, 2 = offen)",
                             "value": 1
+                        },
+                        {
+                            "caption": "Kontakt (Wert > 0 = offen)",
+                            "value": 0
                         }
                     ]
                 },
@@ -256,16 +256,16 @@
                     "caption": "Bei Fenster offen",
                     "options": [
                         {
-                            "caption": "Nicht schließen (Position halten, keine Fahrt nach unten)",
-                            "value": 0
-                        },
-                        {
                             "caption": "Auf Lüftungsposition fahren (nur wenn weiter zu)",
                             "value": 1
                         },
                         {
                             "caption": "Ganz öffnen",
                             "value": 2
+                        },
+                        {
+                            "caption": "Nicht schließen (Position halten, keine Fahrt nach unten)",
+                            "value": 0
                         },
                         {
                             "caption": "Nichts tun",
@@ -283,16 +283,16 @@
                             "value": 0
                         },
                         {
-                            "caption": "Nichts tun",
-                            "value": 1
+                            "caption": "Ganz öffnen",
+                            "value": 3
                         },
                         {
                             "caption": "Nicht schließen (Position halten, keine Fahrt nach unten)",
                             "value": 2
                         },
                         {
-                            "caption": "Ganz öffnen",
-                            "value": 3
+                            "caption": "Nichts tun",
+                            "value": 1
                         }
                     ]
                 },
@@ -302,12 +302,12 @@
                     "caption": "Nach dem Schließen des Fensters",
                     "options": [
                         {
-                            "caption": "Zurück auf die jetzt gültige Position (sonst auf die Position vor dem Öffnen)",
-                            "value": 0
-                        },
-                        {
                             "caption": "Bleiben, bis zum nächsten Wechsel",
                             "value": 1
+                        },
+                        {
+                            "caption": "Zurück auf die jetzt gültige Position (sonst auf die Position vor dem Öffnen)",
+                            "value": 0
                         }
                     ]
                 }
@@ -319,7 +319,7 @@
             "items": [
                 {
                     "type": "Label",
-                    "caption": "Hier legst du für diesen Rollladen fest, wann er morgens öffnet und abends schließt. Der Wochenplan gilt als Zeitfenster (Normal, Homeoffice oder Feiertag)."
+                    "caption": "Hier legst du für diesen Rollladen fest, wann er morgens öffnet und abends schließt. Der Wochenplan gilt als Zeitfenster (Normal oder Feiertag)."
                 },
                 {
                     "type": "RowLayout",
@@ -329,10 +329,6 @@
                             "name": "OpenMode",
                             "caption": "Öffnen nach",
                             "options": [
-                                {
-                                    "caption": "wie Zentrale (Wochenplan + Helligkeit/Sonnenhöhe)",
-                                    "value": 0
-                                },
                                 {
                                     "caption": "nur Wochenplan (Uhrzeit)",
                                     "value": 1
@@ -344,6 +340,10 @@
                                 {
                                     "caption": "Sonnenaufgang, frühestens laut Wochenplan",
                                     "value": 3
+                                },
+                                {
+                                    "caption": "wie Zentrale (Wochenplan + Helligkeit/Sonnenhöhe)",
+                                    "value": 0
                                 }
                             ]
                         },
@@ -371,10 +371,6 @@
                             "caption": "Schließen nach",
                             "options": [
                                 {
-                                    "caption": "wie Zentrale (Wochenplan + Helligkeit/Sonnenhöhe)",
-                                    "value": 0
-                                },
-                                {
                                     "caption": "nur Wochenplan (Uhrzeit)",
                                     "value": 1
                                 },
@@ -385,6 +381,10 @@
                                 {
                                     "caption": "Sonnenuntergang, spätestens laut Wochenplan",
                                     "value": 3
+                                },
+                                {
+                                    "caption": "wie Zentrale (Wochenplan + Helligkeit/Sonnenhöhe)",
+                                    "value": 0
                                 }
                             ]
                         },
@@ -414,12 +414,12 @@
                     "caption": "Sommer ist",
                     "options": [
                         {
-                            "caption": "Sommerzeit (automatisch: letzter Sonntag im März bis letzter Sonntag im Oktober)",
-                            "value": 0
-                        },
-                        {
                             "caption": "eigener Zeitraum (Felder darunter)",
                             "value": 1
+                        },
+                        {
+                            "caption": "Sommerzeit (automatisch: letzter Sonntag im März bis letzter Sonntag im Oktober)",
+                            "value": 0
                         }
                     ]
                 },
@@ -442,10 +442,6 @@
                             "caption": "Winter: Öffnen nach",
                             "options": [
                                 {
-                                    "caption": "wie Zentrale (Wochenplan + Helligkeit/Sonnenhöhe)",
-                                    "value": 0
-                                },
-                                {
                                     "caption": "nur Wochenplan (Uhrzeit)",
                                     "value": 1
                                 },
@@ -456,6 +452,10 @@
                                 {
                                     "caption": "Sonnenaufgang, frühestens laut Wochenplan",
                                     "value": 3
+                                },
+                                {
+                                    "caption": "wie Zentrale (Wochenplan + Helligkeit/Sonnenhöhe)",
+                                    "value": 0
                                 }
                             ]
                         },
@@ -464,10 +464,6 @@
                             "name": "CloseModeWinter",
                             "caption": "Winter: Schließen nach",
                             "options": [
-                                {
-                                    "caption": "wie Zentrale (Wochenplan + Helligkeit/Sonnenhöhe)",
-                                    "value": 0
-                                },
                                 {
                                     "caption": "nur Wochenplan (Uhrzeit)",
                                     "value": 1
@@ -479,6 +475,10 @@
                                 {
                                     "caption": "Sonnenuntergang, spätestens laut Wochenplan",
                                     "value": 3
+                                },
+                                {
+                                    "caption": "wie Zentrale (Wochenplan + Helligkeit/Sonnenhöhe)",
+                                    "value": 0
                                 }
                             ]
                         }
@@ -487,7 +487,7 @@
                 {
                     "type": "CheckBox",
                     "name": "OwnPlan",
-                    "caption": "Eigene Wochenpläne für diesen Rollladen (legt Normal, Homeoffice und Feiertag unter dieser Instanz an)"
+                    "caption": "Eigene Wochenpläne für diesen Rollladen (legt Normal und Feiertag unter dieser Instanz an)"
                 },
                 {
                     "type": "NumberSpinner",

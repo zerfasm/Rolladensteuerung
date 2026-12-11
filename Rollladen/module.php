@@ -134,7 +134,7 @@ class Rollladen extends IPSModule
         $this->RegisterVariableBoolean('AbwesenheitSchliessen', 'Bei Abwesenheit schließen', 'ROL.Switch', 40);
         $this->RegisterVariableBoolean('AlarmScharfSchliessen', 'Bei Alarm scharf schließen', 'ROL.Switch', 50);
         $this->RegisterVariableBoolean('Beschattung', 'Beschattung', 'ROL.Switch', 60);
-        $this->RegisterVariableBoolean('HomeofficePlan', 'Homeoffice-Plan nutzen', 'ROL.Switch', 70);
+        $this->UnregisterVariable('HomeofficePlan'); // Homeoffice entfernt (1.34)
         $this->RegisterVariableBoolean('Handbetrieb', 'Handbetrieb (Sperrzeit)', 'ROL.Switch', 80);
         $this->RegisterVariableBoolean('SperreLokal', 'Bedienung am Rollladen sperren', 'ROL.Switch', 82);
         $this->RegisterVariableBoolean('SperreSymcon', 'Bedienung über Symcon sperren', 'ROL.Switch', 84);
@@ -142,13 +142,13 @@ class Rollladen extends IPSModule
         $this->RegisterVariableString('Status', 'Status', '', 100);
         $this->RegisterVariableString('Zeiten', 'Fahrzeiten heute', '', 110);
 
-        foreach (['Position', 'Steuerung', 'Automatik', 'AbwesenheitSchliessen', 'AlarmScharfSchliessen', 'Beschattung', 'HomeofficePlan', 'Handbetrieb', 'SperreLokal', 'SperreSymcon'] as $ident) {
+        foreach (['Position', 'Steuerung', 'Automatik', 'AbwesenheitSchliessen', 'AlarmScharfSchliessen', 'Beschattung', 'Handbetrieb', 'SperreLokal', 'SperreSymcon'] as $ident) {
             $this->EnableAction($ident);
         }
 
         if ($this->ReadAttributeString('LastReason') === '' && $this->ReadAttributeInteger('LastTarget') === -1 && !$this->GetValue('Automatik')) {
             // Erstes Anlegen: sinnvolle Vorgaben
-            foreach (['Automatik', 'AbwesenheitSchliessen', 'AlarmScharfSchliessen', 'Beschattung', 'HomeofficePlan'] as $ident) {
+            foreach (['Automatik', 'AbwesenheitSchliessen', 'AlarmScharfSchliessen', 'Beschattung'] as $ident) {
                 $this->SetValue($ident, true);
             }
             $this->WriteAttributeString('LastReason', 'neu');
@@ -178,6 +178,10 @@ class Rollladen extends IPSModule
             return;
         }
 
+        $oldHO = @IPS_GetObjectIDByIdent('PlanHomeoffice', $this->InstanceID);
+        if ($oldHO !== false && IPS_EventExists($oldHO)) {
+            IPS_DeleteEvent($oldHO); // Homeoffice entfernt (1.34)
+        }
         if ($this->ReadPropertyBoolean('OwnPlan')) {
             $this->CreatePlans($this->InstanceID, 'ROL_Evaluate(' . $this->InstanceID . ');', 200);
         }
@@ -258,7 +262,6 @@ class Rollladen extends IPSModule
             case 'AbwesenheitSchliessen':
             case 'AlarmScharfSchliessen':
             case 'Beschattung':
-            case 'HomeofficePlan':
                 $this->SetValue($Ident, (bool) $Value);
                 $this->WriteAttributeInteger('LastTarget', -1);
                 $this->Evaluate();
@@ -710,7 +713,7 @@ class Rollladen extends IPSModule
             default:
                 if (strpos($Cmd, 'toggle:') === 0) {
                     $ident = substr($Cmd, 7);
-                    if (in_array($ident, ['Automatik', 'AbwesenheitSchliessen', 'AlarmScharfSchliessen', 'Beschattung', 'HomeofficePlan', 'SperreLokal', 'SperreSymcon'], true)) {
+                    if (in_array($ident, ['Automatik', 'AbwesenheitSchliessen', 'AlarmScharfSchliessen', 'Beschattung', 'SperreLokal', 'SperreSymcon'], true)) {
                         $this->RequestAction($ident, !$this->GetValue($ident));
                     }
                 }
@@ -1068,8 +1071,7 @@ class Rollladen extends IPSModule
     {
         $now = $now ?? time();
         $holiday = !empty($s['holiday']);
-        $useHO = !$holiday && !empty($s['homeoffice']) && $this->GetValue('HomeofficePlan');
-        $plan = $holiday ? 'Feiertag' : ($useHO ? 'Homeoffice' : 'Normal');
+        $plan = $holiday ? 'Feiertag' : 'Normal';
         $own = $this->ReadPropertyBoolean('OwnPlan');
         $planLabel = ($own ? 'eigener Plan ' : 'Plan ') . $plan;
         $wo = !empty($s['weekendLike']) ? max(0, $this->ReadPropertyInteger('WeekendOffset')) * 60 : 0;
@@ -1079,7 +1081,7 @@ class Rollladen extends IPSModule
         if ($own) {
             $centralDay = !empty($s['sensorDay']) && $this->PlanPhase($plan, $now - $wo);
         } else {
-            $centralDay = ($useHO || $holiday) ? !empty($s['dayActive']) : !empty($s['dayNormal']);
+            $centralDay = !empty($s['dayActive']);
             if ($centralDay && $wo > 0) {
                 $centralDay = $this->PlanPhase($plan, $now - $wo);
             }
@@ -1934,7 +1936,6 @@ class Rollladen extends IPSModule
                 ['key' => 'AbwesenheitSchliessen', 'label' => 'Bei Abwesenheit schließen', 'on' => (bool) $this->GetValue('AbwesenheitSchliessen')],
                 ['key' => 'AlarmScharfSchliessen', 'label' => 'Bei Alarm scharf schließen', 'on' => (bool) $this->GetValue('AlarmScharfSchliessen')],
                 ['key' => 'Beschattung', 'label' => 'Beschattung', 'on' => (bool) $this->GetValue('Beschattung')],
-                ['key' => 'HomeofficePlan', 'label' => 'Homeoffice-Plan nutzen', 'on' => (bool) $this->GetValue('HomeofficePlan')],
                 ['key' => 'SperreLokal', 'label' => 'Bedienung am Rollladen sperren', 'on' => (bool) $this->GetValue('SperreLokal')],
                 ['key' => 'SperreSymcon', 'label' => 'Bedienung über Symcon sperren', 'on' => (bool) $this->GetValue('SperreSymcon')]
             ]

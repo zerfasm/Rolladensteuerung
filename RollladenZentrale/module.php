@@ -8,7 +8,7 @@ require_once __DIR__ . '/../libs/RollladenHelper.php';
  * Rollladen-Zentrale
  *
  * Ermittelt hausweite Zustände (Wochenplan, Tag/Nacht, Sonne, Feiertag/Ferien,
- * Homeoffice, Sturm, Alarm, Abwesenheit), führt das Protokoll und stößt die
+ * Sturm, Alarm, Abwesenheit), führt das Protokoll und stößt die
  * Auswertung aller zugeordneten Rollläden an.
  */
 class RollladenZentrale extends IPSModule
@@ -77,12 +77,7 @@ class RollladenZentrale extends IPSModule
         $this->RegisterPropertyBoolean('VacationOnline', true);
         $this->RegisterPropertyInteger('VacationVariable', 0);
         $this->RegisterPropertyString('VacationList', '[]');
-        $this->RegisterPropertyBoolean('HODay1', false);
-        $this->RegisterPropertyBoolean('HODay2', false);
-        $this->RegisterPropertyBoolean('HODay3', false);
-        $this->RegisterPropertyBoolean('HODay4', false);
-        $this->RegisterPropertyBoolean('HODay5', false);
-        $this->RegisterPropertyBoolean('HOAutoReset', true);
+        $this->RegisterPropertyBoolean('HOAutoReset', true); // „manuellen Feiertag um Mitternacht zurücksetzen“
 
         // Funk, Protokoll, Meldungen
         $this->RegisterPropertyInteger('StaggerSeconds', 3);
@@ -137,7 +132,7 @@ class RollladenZentrale extends IPSModule
         $this->RegisterVariableBoolean('Sturmschutz', 'Sturmschutz aktiv', 'ROL.Switch', 60);
         $this->RegisterVariableBoolean('Sommerlueften', 'Sommerlüften', 'ROL.Switch', 70);
         $this->RegisterVariableBoolean('Urlaubsmodus', 'Urlaubsmodus (Zufall)', 'ROL.Switch', 80);
-        $this->RegisterVariableBoolean('HomeofficeHeute', 'Homeoffice heute', 'ROL.Switch', 90);
+        $this->UnregisterVariable('HomeofficeHeute'); // Homeoffice entfernt (1.34)
         $this->RegisterVariableBoolean('FeiertagManuell', 'Heute Feiertag (manuell)', 'ROL.Switch', 100);
         $this->RegisterVariableBoolean('FerienManuell', 'Ferien (manuell)', 'ROL.Switch', 110);
         $this->RegisterVariableBoolean('Tag', 'Tag/Nacht', 'ROL.DayNight', 200);
@@ -157,7 +152,7 @@ class RollladenZentrale extends IPSModule
         }
 
         foreach (['Automatik', 'Zentral', 'Beschattung', 'AlarmAlleHoch', 'AbwesenheitSchliessen', 'Sturmschutz',
-            'Sommerlueften', 'Urlaubsmodus', 'HomeofficeHeute', 'FeiertagManuell', 'FerienManuell'] as $ident) {
+            'Sommerlueften', 'Urlaubsmodus', 'FeiertagManuell', 'FerienManuell'] as $ident) {
             $this->EnableAction($ident);
         }
 
@@ -218,7 +213,6 @@ class RollladenZentrale extends IPSModule
             case 'Sturmschutz':
             case 'Sommerlueften':
             case 'Urlaubsmodus':
-            case 'HomeofficeHeute':
             case 'FeiertagManuell':
             case 'FerienManuell':
                 $this->SetValue($Ident, (bool) $Value);
@@ -228,7 +222,7 @@ class RollladenZentrale extends IPSModule
             case 'VisuToggle':
                 $ident = (string) $Value;
                 $allowed = ['Automatik', 'Beschattung', 'AlarmAlleHoch', 'AbwesenheitSchliessen', 'Sturmschutz',
-                    'Sommerlueften', 'Urlaubsmodus', 'HomeofficeHeute', 'FeiertagManuell', 'FerienManuell'];
+                    'Sommerlueften', 'Urlaubsmodus', 'FeiertagManuell', 'FerienManuell'];
                 if (in_array($ident, $allowed, true)) {
                     $this->RequestAction($ident, !$this->GetValue($ident));
                 }
@@ -259,11 +253,7 @@ class RollladenZentrale extends IPSModule
             $first = $this->ReadAttributeString('LastDate') === '';
             $this->WriteAttributeString('LastDate', $today);
             if (!$first && $this->ReadPropertyBoolean('HOAutoReset')) {
-                $this->SetValue('HomeofficeHeute', false);
                 $this->SetValue('FeiertagManuell', false);
-            }
-            if ($this->IsHomeofficeWeekday(time())) {
-                $this->SetValue('HomeofficeHeute', true);
             }
         }
         if ($this->ReadPropertyBoolean('VacationOnline') && time() - $this->ReadAttributeInteger('OnlineVacationsFetched') > 86400) {
@@ -785,14 +775,13 @@ class RollladenZentrale extends IPSModule
         $holidayName = $this->HolidayName($now);
         $vacationName = $this->VacationName($now);
         $holiday = $holidayName !== '' || $vacationName !== '';
-        $homeoffice = !$holiday && $this->GetValue('HomeofficeHeute');
-        $plan = $holiday ? 'Feiertag' : ($homeoffice ? 'Homeoffice' : 'Normal');
+        $plan = $holiday ? 'Feiertag' : 'Normal';
         $dow = (int) date('N', $now);
         $weekendLike = $dow >= 6 || $holiday;
 
         // Tag/Nacht für aktiven Plan und Normalplan
         $dayActive = $this->ComputeDay('active', $plan, $now, $brightness, $elevation);
-        $dayNormal = $plan === 'Homeoffice' ? $this->ComputeDay('normal', 'Normal', $now, $brightness, $elevation) : $dayActive;
+        $dayNormal = $dayActive;
         // Sensor allein (für Rollläden mit eigenem Wochenplan)
         $sensorDay = $this->ComputeDay('sensor', '', $now, $brightness, $elevation);
 
@@ -808,7 +797,7 @@ class RollladenZentrale extends IPSModule
             $this->WriteAttributeInteger('PhaseIdNormal', $phaseIdNormal);
         }
         if (isset($old['plan']) && $old['plan'] !== $plan) {
-            $this->AddLog('Zentrale', 'Wochenplan ' . $plan . ' aktiv', $holidayName ?: ($vacationName ?: ($homeoffice ? 'Homeoffice' : 'Werktag')), 'Zentrale', 'erreicht', 'Planwechsel');
+            $this->AddLog('Zentrale', 'Wochenplan ' . $plan . ' aktiv', $holidayName ?: ($vacationName ?: 'Werktag'), 'Zentrale', 'erreicht', 'Planwechsel');
         }
 
         // Anwesenheit, Alarm
@@ -854,7 +843,6 @@ class RollladenZentrale extends IPSModule
             'shadeDelayOff' => $this->ReadPropertyInteger('ShadeDelayOff'),
             'plan'          => $plan,
             'holiday'       => $holiday,
-            'homeoffice'    => $homeoffice,
             'weekendLike'   => $weekendLike,
             'sunrise'       => $sunrise,
             'sunset'        => $sunset,
@@ -872,7 +860,7 @@ class RollladenZentrale extends IPSModule
         // Variablen
         $this->SetValueIfChanged('Tag', $dayActive);
         $this->SetValueIfChanged('AktiverPlan', $plan);
-        $this->SetValueIfChanged('Kalender', $holidayName !== '' ? 'Feiertag: ' . $holidayName : ($vacationName !== '' ? 'Ferien: ' . $vacationName : ($homeoffice ? 'Homeoffice' : ($dow >= 6 ? 'Wochenende' : 'Werktag'))));
+        $this->SetValueIfChanged('Kalender', $holidayName !== '' ? 'Feiertag: ' . $holidayName : ($vacationName !== '' ? 'Ferien: ' . $vacationName : ($dow >= 6 ? 'Wochenende' : 'Werktag')));
         if ($azimuth !== null) {
             $this->SetValueIfChanged('Azimut', round($azimuth, 1));
         }
@@ -1057,11 +1045,6 @@ class RollladenZentrale extends IPSModule
     // Kalender
     // ------------------------------------------------------------------
 
-    private function IsHomeofficeWeekday(int $ts): bool
-    {
-        $dow = (int) date('N', $ts);
-        return $dow <= 5 && $this->ReadPropertyBoolean('HODay' . $dow) && $this->HolidayName($ts) === '';
-    }
 
     private function HolidayName(int $ts): string
     {
@@ -1331,7 +1314,7 @@ class RollladenZentrale extends IPSModule
         $toggles = [];
         foreach (['Automatik' => 'Automatik', 'Beschattung' => 'Beschattung', 'AlarmAlleHoch' => 'Bei Alarm alle hoch',
             'AbwesenheitSchliessen' => 'Abwesenheit schließen', 'Sturmschutz' => 'Sturmschutz', 'Sommerlueften' => 'Sommerlüften',
-            'Urlaubsmodus' => 'Urlaubsmodus', 'HomeofficeHeute' => 'Homeoffice heute'] as $ident => $label) {
+            'Urlaubsmodus' => 'Urlaubsmodus'] as $ident => $label) {
             $toggles[] = ['key' => $ident, 'label' => $label, 'on' => (bool) $this->GetValue($ident)];
         }
         $chips = [];
