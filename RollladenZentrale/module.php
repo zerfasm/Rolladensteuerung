@@ -109,6 +109,7 @@ class RollladenZentrale extends IPSModule
         $this->RegisterAttributeString('HookKey', '');
         $this->RegisterPropertyBoolean('WebVisu', true);
         $this->RegisterPropertyBoolean('WebLocalOnly', false);
+        $this->RegisterPropertyInteger('WebTheme', 1); // 0 dunkel, 1 hell, 2 automatisch
         $this->RegisterPropertyString('WebUser', '');
         $this->RegisterPropertyString('WebPassword', '');
         $this->RegisterAttributeString('HookFails', '{}');
@@ -502,7 +503,7 @@ class RollladenZentrale extends IPSModule
             }
         }
         $url = $this->HookPath() . '?key=' . $key;
-        $box = '<iframe src="' . $url . '" style="display:block;width:100%;height:calc(100vh - 16px);min-height:600px;border:0;border-radius:12px;background:#151a26;"></iframe>';
+        $box = '<iframe src="' . $url . '" style="display:block;width:100%;height:calc(100vh - 16px);min-height:600px;border:0;border-radius:12px;background:' . ($this->ReadPropertyInteger('WebTheme') === 1 ? '#ffffff' : '#151a26') . ';"></iframe>';
         if ($this->GetValue('Visualisierung') !== $box) {
             $this->SetValue('Visualisierung', $box);
         }
@@ -638,16 +639,37 @@ class RollladenZentrale extends IPSModule
             . 'html,body{height:100%;}body{margin:0;padding:14px;box-sizing:border-box;background:#151a26;color:#e8ecf4;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;}'
             . '.z-root{min-height:100%;}.z-short{flex:1 1 auto;display:flex;flex-direction:column;min-height:0;}.z-short .z-log{flex:1 1 auto;max-height:none;overflow:hidden;}'
             . '.z-root.full .z-full{flex:1 1 auto;}.z-root.logonly #closeLog,.z-root.logonly .z-chips{display:none;}.z-root.full .z-tablewrap{flex:1 1 auto;max-height:none;}'
+            . $this->ThemeCss()
             . '</style></head><body>' . $html
             . '<script>(function(){'
             . 'var K=' . json_encode($key) . ';'
             . 'try{history.replaceState(null,"",location.pathname);}catch(e){}'
-            . 'var T=null;function post(b){b.key=K;return fetch(location.pathname,{method:"POST",cache:"no-store",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify(b)}).then(function(r){if(r.status===403||r.status===429||r.status===404){if(T){clearInterval(T);T=null;}document.body.insertAdjacentHTML("afterbegin","<p style=\\"padding:8px 12px;border-radius:8px;background:#5a2a2a\\">Verbindung abgelaufen – bitte Seite neu laden.</p>");throw new Error(r.status);}if(!r.ok){throw new Error(r.status);}return r.json();}).then(handleMessage).catch(function(){});}'
+            . 'var T=null;function post(b){b.key=K;return fetch(location.pathname,{method:"POST",cache:"no-store",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify(b)}).then(function(r){if(r.status===403||r.status===429||r.status===404){if(T){clearInterval(T);T=null;}document.body.insertAdjacentHTML("afterbegin","<p style=\\"padding:8px 12px;border-radius:8px;background:#8a2a2a;color:#fff\\">Verbindung abgelaufen – bitte Seite neu laden.</p>");throw new Error(r.status);}if(!r.ok){throw new Error(r.status);}return r.json();}).then(handleMessage).catch(function(){});}'
             . 'window.requestAction=function(ident,value){post({do:"action",ident:ident,value:value});};'
             . 'handleMessage(' . json_encode($this->FullVisuData()) . ');'
             . (($_GET['view'] ?? '') === 'log' ? 'document.querySelector(".z-root").classList.add("full","logonly");' : '')
             . 'T=setInterval(function(){post({do:"data"});},4000);'
             . '})();</script></body></html>';
+    }
+
+    private function ThemeCss(): string
+    {
+        $light = ':root{--accent-color:#2f6fe4;--on-accent-color:#fff;--error-color:#d93036;--card-color:#ffffff;color-scheme:light;}'
+            . 'body{background:#ffffff !important;color:#1d2330 !important;}'
+            . '.z-card,.z-right,.z-short,.z-tog,.z-btn{background:#f2f4f8 !important;}'
+            . '.z-btn{border-color:#d5dae3 !important;}.z-btn:active{background:var(--accent-color) !important;color:#fff !important;}'
+            . '.z-chip{background:#eef1f6 !important;}.z-chip.warn{background:var(--error-color) !important;color:#fff !important;}'
+            . '.z-win{border-color:#b9c1cf !important;}'
+            . '.z-tog[aria-pressed="false"] .z-track{background:#c9cfd9;}'
+            . '.z-log div,.z-table td{border-color:#e4e8ee !important;}.z-table th{background:#ffffff !important;}'
+            . '.z-sel{background:#fff !important;border-color:#cfd5df !important;}';
+        switch ($this->ReadPropertyInteger('WebTheme')) {
+            case 1:
+                return $light;
+            case 2:
+                return '@media (prefers-color-scheme: light){' . $light . '}';
+        }
+        return '';
     }
 
     private function HookDeny(int $code, string $text)
