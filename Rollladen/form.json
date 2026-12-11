@@ -58,14 +58,27 @@
                     "caption": "Erreichbarkeit (optional: UNREACH aus Kanal 0, nicht STICKY_UNREACH; nur Warnung, sperrt keine Fahrt)"
                 },
                 {
+                    "type": "Select",
+                    "name": "Shape",
+                    "caption": "Darstellung in der Übersicht",
+                    "options": [
+                        { "caption": "Fenster normal", "value": 0 },
+                        { "caption": "Fenster groß", "value": 1 },
+                        { "caption": "Fenstertür", "value": 2 },
+                        { "caption": "Schiebetür (Flügel)", "value": 3 },
+                        { "caption": "Festverglasung hoch (neben Schiebetür)", "value": 4 },
+                        { "caption": "Haustür", "value": 5 }
+                    ]
+                },
+                {
                     "type": "Label",
                     "caption": "Fahrzeiten für Anzeige und Überwachung: nur Richtwerte für die Animation, die Fehlererkennung und die Tastererkennung. Die echte Fahrzeit stellst du weiterhin im Aktor ein."
                 },
                 {
                     "type": "RowLayout",
                     "items": [
-                        { "type": "NumberSpinner", "name": "TravelTimeUp", "caption": "Fahrzeit hoch (ganz zu → ganz auf)", "suffix": " s", "minimum": 3, "maximum": 300 },
-                        { "type": "NumberSpinner", "name": "TravelTimeDown", "caption": "Fahrzeit runter (ganz auf → ganz zu)", "suffix": " s", "minimum": 3, "maximum": 300 }
+                        { "type": "NumberSpinner", "name": "TravelUp", "caption": "Fahrzeit hoch (ganz zu → ganz auf)", "suffix": " s", "digits": 1, "minimum": 1, "maximum": 300 },
+                        { "type": "NumberSpinner", "name": "TravelDown", "caption": "Fahrzeit runter (ganz auf → ganz zu)", "suffix": " s", "digits": 1, "minimum": 1, "maximum": 300 }
                     ]
                 },
                 {
@@ -323,17 +336,26 @@
                     "caption": "Sommer und Winter unterscheiden (oben = Sommer)"
                 },
                 {
+                    "type": "Select",
+                    "name": "SeasonMode",
+                    "caption": "Sommer ist",
+                    "options": [
+                        { "caption": "Sommerzeit (automatisch: letzter Sonntag im März bis letzter Sonntag im Oktober)", "value": 0 },
+                        { "caption": "eigener Zeitraum (Felder darunter)", "value": 1 }
+                    ]
+                },
+                {
                     "type": "RowLayout",
                     "items": [
                         {
                             "type": "ValidationTextBox",
                             "name": "SummerFrom",
-                            "caption": "Sommer von (TT.MM.)"
+                            "caption": "eigener Zeitraum von (TT.MM.)"
                         },
                         {
                             "type": "ValidationTextBox",
                             "name": "SummerTo",
-                            "caption": "Sommer bis (TT.MM.)"
+                            "caption": "eigener Zeitraum bis (TT.MM.)"
                         },
                         {
                             "type": "Select",

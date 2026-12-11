@@ -30,8 +30,11 @@ class Rollladen extends IPSModule
         $this->RegisterPropertyFloat('RawOpen', 1.0);
         $this->RegisterPropertyFloat('RawClosed', 0.0);
         $this->RegisterPropertyInteger('TravelTime', 25); // alt, nur noch zur Übernahme in die beiden neuen Felder
-        $this->RegisterPropertyInteger('TravelTimeUp', 0);
-        $this->RegisterPropertyInteger('TravelTimeDown', 0);
+        $this->RegisterPropertyInteger('TravelTimeUp', 0);   // 1.8, nur noch zur Übernahme
+        $this->RegisterPropertyInteger('TravelTimeDown', 0); // 1.8, nur noch zur Übernahme
+        $this->RegisterPropertyInteger('Shape', 0); // Darstellung: 0 Fenster, 1 Fenster groß, 2 Fenstertür, 3 Schiebetür, 4 Festverglasung, 5 Haustür
+        $this->RegisterPropertyFloat('TravelUp', 0.0);       // ab 1.10, Kommazahl
+        $this->RegisterPropertyFloat('TravelDown', 0.0);
 
         // Positionen (100 = offen)
         $this->RegisterPropertyInteger('DayPosition', 100);
@@ -65,6 +68,7 @@ class Rollladen extends IPSModule
         $this->RegisterPropertyString('OpenLatest', '09:00');
         $this->RegisterPropertyString('CloseEarliest', '17:00');
         $this->RegisterPropertyBoolean('SeasonSwitch', false);
+        $this->RegisterPropertyInteger('SeasonMode', 0); // 0 Sommerzeit automatisch, 1 eigener Zeitraum
         $this->RegisterPropertyString('SummerFrom', '01.04.');
         $this->RegisterPropertyString('SummerTo', '30.09.');
         $this->RegisterPropertyInteger('OpenModeWinter', 0);
@@ -442,8 +446,8 @@ class Rollladen extends IPSModule
         $fill = function (array &$items) use (&$fill) {
             foreach ($items as &$el) {
                 $n = $el['name'] ?? '';
-                if (($n === 'TravelTimeUp' || $n === 'TravelTimeDown') && $this->ReadPropertyInteger($n) <= 0) {
-                    $el['value'] = $this->TravelSeconds($n === 'TravelTimeUp');
+                if (($n === 'TravelUp' || $n === 'TravelDown') && $this->ReadPropertyFloat($n) <= 0) {
+                    $el['value'] = $this->TravelSeconds($n === 'TravelUp');
                 }
                 foreach (['items'] as $k) {
                     if (isset($el[$k]) && is_array($el[$k])) {
@@ -619,6 +623,14 @@ class Rollladen extends IPSModule
 
     private function IsSummer(int $ts): bool
     {
+        if ($this->ReadPropertyInteger('SeasonMode') === 0) {
+            // Sommerzeit: letzter Sonntag im März bis letzter Sonntag im Oktober (selbst berechnet)
+            $y = (int) date('Y', $ts);
+            $start = strtotime('last sunday of march ' . $y);
+            $end = strtotime('last sunday of october ' . $y);
+            $day = strtotime(date('Y-m-d', $ts));
+            return $day >= $start && $day < $end;
+        }
         $md = function (string $s): ?string {
             return preg_match('/^(\d{1,2})\.(\d{1,2})\.?$/', trim($s), $m) ? sprintf('%02d-%02d', (int) $m[2], (int) $m[1]) : null;
         };
@@ -816,10 +828,14 @@ class Rollladen extends IPSModule
     }
 
     /** Richtwert der Fahrzeit für eine komplette Fahrt in der jeweiligen Richtung (Sekunden). */
-    private function TravelSeconds(bool $up): int
+    private function TravelSeconds(bool $up): float
     {
+        $f = $this->ReadPropertyFloat($up ? 'TravelUp' : 'TravelDown');
+        if ($f > 0) {
+            return $f;
+        }
         $v = $this->ReadPropertyInteger($up ? 'TravelTimeUp' : 'TravelTimeDown');
-        return $v > 0 ? $v : max(3, $this->ReadPropertyInteger('TravelTime'));
+        return (float) ($v > 0 ? $v : max(3, $this->ReadPropertyInteger('TravelTime')));
     }
 
     private function Drive(int $target, string $reason, string $source)
@@ -1095,6 +1111,7 @@ class Rollladen extends IPSModule
             'type'     => 'full',
             'id'       => $this->InstanceID,
             'name'     => IPS_GetName($this->InstanceID),
+            'shape'    => ['normal', 'gross', 'tuer', 'schiebe', 'fest', 'haustuer'][$this->ReadPropertyInteger('Shape')] ?? 'normal',
             'pos'      => $pos ?? 0,
             'moving'   => (int) $this->GetValue('Fahrstatus'),
             'target'   => $this->ReadAttributeInteger('CommandTarget'),

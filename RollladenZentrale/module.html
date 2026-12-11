@@ -6,7 +6,21 @@
   .z-main { display: flex; flex-wrap: wrap; gap: 12px; }
   .z-left { flex: 999 1 420px; min-width: 0; display: flex; flex-direction: column; gap: 12px; }
   .z-right { flex: 1 1 260px; display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 12px; background: rgba(127,127,127,0.1); }
-  .z-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 10px; }
+  .z-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(56px, 1fr)); gap: 10px; align-items: start; }
+  .z-grid .z-card { grid-column: span 2; }
+  .z-card .nm { white-space: nowrap; }
+  .z-card .nm > span:first-child { overflow: hidden; text-overflow: ellipsis; }
+  .z-card[data-shape="gross"] { grid-column: span 3; }
+  .z-card[data-shape="gross"] .z-win { height: 76px; }
+  .z-card[data-shape="tuer"] .z-win, .z-card[data-shape="schiebe"] .z-win, .z-card[data-shape="fest"] .z-win, .z-card[data-shape="haustuer"] .z-win { height: 132px; }
+  .z-card[data-shape="tuer"] .z-win { width: 66%; align-self: center; box-sizing: border-box; }
+  .z-card[data-shape="tuer"] .z-win::before, .z-card[data-shape="schiebe"] .z-win::before { content: ''; position: absolute; top: 55%; width: 4px; height: 16px; border-radius: 2px; background: #8a93a3; }
+  .z-card[data-shape="tuer"] .z-win::before { right: 10%; }
+  .z-card[data-shape="schiebe"] .z-win::before { left: 10%; }
+  .z-card[data-shape="schiebe"] .z-win::after { content: '⇄'; position: absolute; left: 0; right: 0; bottom: 6px; text-align: center; font-size: 15px; color: #5b6577; }
+  .z-card[data-shape="haustuer"] .z-win { background: linear-gradient(180deg, #8e96a3, #6f7785); border-color: #555c68; }
+  .z-card[data-shape="haustuer"] .z-win.door { border-color: var(--accent-color); }
+  .z-card[data-shape="haustuer"] .z-win::before { content: ''; position: absolute; right: 12%; top: 52%; width: 6px; height: 18px; border-radius: 3px; background: #e3e6eb; }
   .z-card { font: inherit; color: inherit; text-align: left; cursor: pointer; border: 2px solid transparent; border-radius: 12px; padding: 8px; background: rgba(127,127,127,0.12); display: flex; flex-direction: column; gap: 6px; }
   .z-card.sel { border-color: var(--accent-color); }
   .z-card .nm { font-weight: 600; font-size: 0.9em; display: flex; justify-content: space-between; gap: 4px; }
@@ -15,7 +29,7 @@
   .z-dot.err { background: var(--error-color, #d33); }
   .z-win { position: relative; height: 70px; border: 3px solid rgba(127,127,127,0.55); border-radius: 4px; overflow: hidden; background: linear-gradient(180deg, #8fc3f2, #d6ebff); }
   .z-win.door { border-color: var(--accent-color); }
-  .z-cover { position: absolute; left: 0; right: 0; top: 0; height: 0%; background: repeating-linear-gradient(180deg, #8d9ab0 0 6px, #6a778c 6px 8px); }
+  .z-cover { position: absolute; left: 0; right: 0; top: 0; height: 0%; background: repeating-linear-gradient(180deg, #ececec 0 4px, #a3a3a3 4px 7px); }
   .z-small { font-size: 0.75em; opacity: 0.75; min-height: 1.2em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .z-btns { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
   .z-btn { font: inherit; font-weight: 600; min-height: 40px; border-radius: 10px; border: 1px solid rgba(127,127,127,0.4); background: rgba(127,127,127,0.15); color: inherit; cursor: pointer; }
@@ -155,7 +169,7 @@
   function renderGrid() {
     var g = document.getElementById('grid'), h = '';
     order.forEach(function (id) {
-      h += '<button class="z-card' + (id === sel ? ' sel' : '') + '" id="card-' + id + '" data-id="' + id + '">' + cardHtml(shutters[id]) + '</button>';
+      h += '<button class="z-card' + (id === sel ? ' sel' : '') + '" id="card-' + id + '" data-id="' + id + '" data-shape="' + esc(shutters[id].shape || 'normal') + '" title="' + esc(shutters[id].name) + '">' + cardHtml(shutters[id]) + '</button>';
     });
     g.innerHTML = h;
   }

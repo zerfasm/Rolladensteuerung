@@ -1,4 +1,4 @@
-# Rollladensteuerung für IP-Symcon (Version 1.8)
+# Rollladensteuerung für IP-Symcon (Version 1.12)
 
 Autor: Zerfasm
 
@@ -33,6 +33,14 @@ Neu in 1.6: Eigene Variable **„Rollladen-Protokoll“** unter der Zentrale. Si
 Neu in 1.7: Design der Übersicht wählbar (Zentrale › Funk, Protokoll, Meldungen): **Hell** (Standard, weißer Hintergrund), **Dunkel** oder **Automatisch** nach Einstellung des Geräts.
 
 Neu in 1.8: Fahrzeit getrennt für hoch und runter, umbenannt in „Fahrzeiten für Anzeige und Überwachung“ (nur Richtwerte, die echte Fahrzeit bleibt im Aktor). Der bisherige Wert wird für beide Richtungen übernommen.
+
+Neu in 1.9: Sommer/Winter wahlweise automatisch nach Sommerzeit (Standard) oder nach eigenem Zeitraum.
+
+Neu in 1.10: Fahrzeiten hoch/runter mit Kommazahl (z. B. 28,5 s). Bisherige Werte werden übernommen.
+
+Neu in 1.11: Darstellung pro Rollladen wählbar (Rollladen › Gerät › „Darstellung in der Übersicht“): Fenster normal, Fenster groß (1,5-fach breit), Fenstertür (hoch, schmal), Schiebetür (Flügel, hoch mit Griff und Schiebepfeil), Festverglasung hoch (neben der Schiebetür) und Haustür (hoch, grau). Kacheln oben bündig, lange Namen werden gekürzt (voller Name beim Darüberfahren).
+
+Neu in 1.12: Rollladenpanzer hellgrau/weiß gestreift statt blaugrau (Übersicht, Bedienfeld und Einzelkachel).
 
 Neu in 1.1: Öffnen und Schließen pro Rollladen nach Zentrale, Wochenplan, Sonnenaufgang/-untergang mit Versatz oder Kombination; Sommer/Winter-Umschaltung; optionale eigene Wochenpläne pro Rollladen.
 
@@ -113,7 +121,7 @@ Voraussetzung: IP-Symcon ab 7.1 (Kachel-Visualisierung mit HTML-SDK), getestet f
 | Sonne ± Versatz | Sonnenaufgang + Versatz (Minuten, auch negativ) | Sonnenuntergang + Versatz |
 | Sonne + Wochenplan | Sonnenaufgang, aber frühestens laut Plan und spätestens um „spätestens um“ | Sonnenuntergang, aber spätestens laut Plan und frühestens um „frühestens um“ |
 
-   - **Sommer und Winter unterscheiden:** Haken setzen, Zeitraum Sommer (z. B. 01.04. bis 30.09.) und eigene Winter-Modi wählen. Beispiel: Sommer „Sonne ± Versatz“, Winter „nur Wochenplan“.
+   - **Sommer und Winter unterscheiden:** Haken setzen und bei „Sommer ist“ wählen: **Sommerzeit (automatisch)**, das Modul berechnet die Zeitumstellung selbst (letzter Sonntag im März bis letzter Sonntag im Oktober), oder **eigener Zeitraum** (z. B. 01.04. bis 30.09.). Dann eigene Winter-Modi wählen. Beispiel: Sommer „Sonne ± Versatz“, Winter „nur Wochenplan“.
    - **Eigene Wochenpläne:** Haken setzen, dann entstehen unter diesem Rollladen eigene Pläne Normal, Homeoffice und Feiertag (z. B. für Schlafzimmer). Ohne Haken gelten die Pläne der Zentrale.
    - **Später öffnen am Wochenende/Feiertag:** Zeitversatz in Minuten für kleine Abweichungen.
    - Die Variable **„Fahrzeiten heute“** zeigt, wann der Rollladen heute öffnet und schließt.
