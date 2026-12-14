@@ -199,7 +199,12 @@ trait RollladenHelper
     protected function PlanTimes(int $eid, int $ts): array
     {
         $points = $this->PlanPointsOfDay(IPS_GetEvent($eid)['ScheduleGroups'] ?? [], $ts);
-        $midnight = mktime(0, 0, 0, (int) date('n', $ts), (int) date('j', $ts), (int) date('Y', $ts));
+        [$n, $j, $y] = [(int) date('n', $ts), (int) date('j', $ts), (int) date('Y', $ts)];
+        $midnight = mktime(0, 0, 0, $n, $j, $y);
+        // Uhrzeit über mktime bilden (nicht Mitternacht + Sekunden), sonst an den Tagen der Zeitumstellung 1 h daneben
+        $at = function (int $sec) use ($n, $j, $y): int {
+            return mktime(intdiv($sec, 3600), intdiv($sec % 3600, 60), $sec % 60, $n, $j, $y);
+        };
         $dayStart = null;
         $nightStart = null;
         $phase = $this->SchedulePhase($eid, $midnight - 1);
@@ -210,17 +215,17 @@ trait RollladenHelper
             if ($pt[1] === 1 && !$phase) {
                 $phase = true;
                 if ($dayStart === null) {
-                    $dayStart = $midnight + $pt[0];
+                    $dayStart = $at($pt[0]);
                 }
             } elseif ($pt[1] === 0 && $phase) {
                 $phase = false;
                 if ($dayStart !== null && $nightStart === null) {
-                    $nightStart = $midnight + $pt[0];
+                    $nightStart = $at($pt[0]);
                 }
             }
         }
         if ($dayStart !== null && $nightStart === null) {
-            $nightStart = $midnight + 86400;
+            $nightStart = mktime(0, 0, 0, $n, $j + 1, $y);
         }
         return [$dayStart, $nightStart];
     }
@@ -232,6 +237,49 @@ trait RollladenHelper
             return null;
         }
         return mktime((int) $m[1], (int) $m[2], 0, (int) date('n', $ts), (int) date('j', $ts), (int) date('Y', $ts));
+    }
+
+    /** @var int Verschachtelungstiefe der Instanzsperre innerhalb eines Aufrufs */
+    private $lockDepth = 0;
+
+    /**
+     * Führt $fn unter einer Instanzsperre aus, damit Minutentakt, Sensorereignisse und Bedienung
+     * nicht gleichzeitig dieselben Daten ändern. Verschachtelte Aufrufe im selben Ablauf sperren nicht erneut.
+     */
+    protected function Locked(string $name, callable $fn)
+    {
+        if ($this->lockDepth > 0) {
+            return $fn();
+        }
+        $sem = $name . '_' . $this->InstanceID;
+        $got = IPS_SemaphoreEnter($sem, 10000);
+        if (!$got) {
+            $this->SendDebug('Sperre', $sem . ' nach 10 s nicht frei, fahre trotzdem fort', 0);
+        }
+        $this->lockDepth++;
+        try {
+            return $fn();
+        } finally {
+            $this->lockDepth--;
+            if ($got) {
+                IPS_SemaphoreLeave($sem);
+            }
+        }
+    }
+
+    /** Attribut nur schreiben, wenn sich der Wert geändert hat. */
+    protected function WriteAttrString(string $name, string $value): void
+    {
+        if ($this->ReadAttributeString($name) !== $value) {
+            $this->WriteAttributeString($name, $value);
+        }
+    }
+
+    protected function WriteAttrInt(string $name, int $value): void
+    {
+        if ($this->ReadAttributeInteger($name) !== $value) {
+            $this->WriteAttributeInteger($name, $value);
+        }
     }
 
     /** Formatiert eine Position für Texte. */

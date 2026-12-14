@@ -127,7 +127,7 @@
   var shutters = {}, order = [], sel = null, logList = [], kind = 'Alle', anims = {}, pending = {}, logRev = '', raf = null;
   var KINDS = ['Alle', 'Fahrten', 'Sicherheit', 'Fehler', 'Planwechsel'];
 
-  function esc(t) { var d = document.createElement('div'); d.textContent = t == null ? '' : String(t); return d.innerHTML; }
+  function esc(t) { var d = document.createElement('div'); d.textContent = t == null ? '' : String(t); return d.innerHTML.replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
 
   // ---- Bewegung: eine Quelle, ein Zeichenweg für Kachel UND Bedienfeld ----
   function now() { return performance.now(); }

@@ -1,4 +1,4 @@
-# Rollladensteuerung für IP-Symcon (Version 1.36)
+# Rollladensteuerung für IP-Symcon (Version 1.37)
 
 Autor: Zerfasm
 
@@ -51,6 +51,19 @@ Neu in 1.15: Das Bedienfeld rechts zeigt die gewählte Form des Rollladens (Fens
 Neu in 1.16: Fahrzeiten-Lesen für HomeMatic IP verbessert: sucht alle Kanäle des Aktors ab und versteht auch das HmIP-Format Einheit/Wert (*_UNIT / *_VALUE). Wird nichts gefunden, nennt die Meldung die vorhandenen Zeitparameter; alle Werte stehen zusätzlich im Debug-Fenster.
 
 Neu in 1.18: Rollladenpanzer in Mikes gewohnter Optik: weißer Grund mit grauen Lamellen (rgba(130,130,130,0.8), Raster 3 × 5 px).
+
+Neu in 1.37 (Prüfung und Verbesserungen):
+- **Fehlgeschlagene Automatikfahrten** (Befehl abgelehnt oder Position nicht erreicht) werden nach 1 Minute wiederholt, höchstens 3 Mal pro Ziel. Handbedienung wird nicht wiederholt.
+- **Keine falsche Tastererkennung mehr bei zu kurz eingestellter Fahrzeit:** Meldet der Aktor noch Fahrt, verlängert sich die Überwachung (bis 60 s). Späte Rückmeldungen einer eigenen Fahrt gelten nicht als „Hand am Taster“, auch die Software-Tastersperre fährt eigene Fahrten nicht mehr zurück. Ausgewertet werden nur echte Wertänderungen.
+- **Frostschutz neu:** Schalter „Frostschutz“ in der Zentrale (Variable und Übersicht, Startwert aus der bisherigen Einstellung). Bei Frost fährt der Rollladen beim Schließen nur bis zur Frost-Position (Standard 5 %), damit er nicht festfriert. Steht er schon unten, fährt die Automatik ihn nicht hoch. Alle anderen Fahrten laufen normal. Abwesenheit, Alarm scharf und Einbruchalarm schließen trotzdem ganz. Pro Rollladen abschaltbar (Schutz › Frostschutz, Frost-Position).
+- **Abwesenheit und Alarmanlage scharf vor Handbetrieb:** Beim Gehen bzw. Scharfschalten wird eine Handbedienung von davor aufgehoben und der Rollladen schließt. Wer während der Abwesenheit von Hand fährt, behält seinen Handbetrieb.
+- **Alarm getrennt:** Feueralarm / Rauchmelder (neue Variable in der Zentrale) fährt alle Rollläden hoch, auch bei „Bedienung über Symcon sperren“. Einbruchalarm: Auswahl „nichts tun“ (Standard), „alle schließen“ oder „alle hoch“. Der Schalter heißt jetzt „Bei Alarm Rollläden fahren“ und schaltet beides ab. Pro Rollladen: „Bei Feuer- und Einbruchalarm mitfahren“.
+- Wochenend-Versatz verschiebt nur noch das Öffnen, nicht mehr das Schließen; „Nächste Fahrten“ zeigt die richtige Schließzeit.
+- „Verzögerung bei Sensorwechsel“ gilt nur noch, wenn der Sensor umschaltet, nicht bei „nur nach Wochenplan“ oder beim Planwechsel.
+- Gestaffeltes Fahren automatisch nach der Reihenfolge der Rollläden (Reihenfolge 1 = automatisch, ab 2 = eigene Reihenfolge).
+- Sperre gegen gleichzeitige Abläufe (Minutentakt, Sensoren, Bedienung) und für das Protokoll.
+- Planzeiten an den Tagen der Zeitumstellung richtig.
+- Protokoll pro Rollladen über die ID (Umbenennen behält den Verlauf), Ferienabruf bei Fehler nach 1 Stunde erneut, Anführungszeichen in Namen sicher, Beschattungs-Verzögerung beginnt nach Handbetrieb neu, weniger unnötige Schreibvorgänge, ungenutzte Einstellung „Aussperrposition“ entfernt.
 
 Neu in 1.36: Weihnachtsbeleuchtung. In der Zentrale gibt es den Schalter „Weihnachtsbeleuchtung“ und die Betriebsart „Manuell“ (Schalter selbst schalten) oder „Automatisch“ (Zeitraum von/bis, z. B. 01.12. bis 06.01.; Schalter geht am Anfang an und am Ende aus, dazwischen jederzeit von Hand umschaltbar). Beim Rollladen „Weihnachtsbeleuchtung beachten“ anhaken und „Schließen erst um“ eintragen (00:00–05:59 zählt als nach Mitternacht). Solange der Schalter an ist, bleibt der Rollladen abends bis zu dieser Uhrzeit offen (Tag-Position). Abwesenheit und „Alarmanlage scharf“ haben Vorrang; nach der Rückkehr vor der Uhrzeit fährt er wieder hoch. „Nächste Fahrten“ zeigt die Uhrzeit mit Grund „Weihnachtsbeleuchtung“, die Übersicht einen 🎄-Hinweis.
 
@@ -156,7 +169,7 @@ Voraussetzung: IP-Symcon ab 7.1 (Kachel-Visualisierung mit HTML-SDK), getestet f
    - **Erreichbarkeit:** optional `UNREACH` aus Kanal 0 (Wartungskanal) für die Fehlerüberwachung.
    - **Fahrzeiten für Anzeige und Überwachung (hoch / runter):** werden beim Auswählen des Aktors aus der CCU gelesen und können danach von Hand angepasst werden. Das sind nur Richtwerte für Animation, Fehlererkennung und Tastererkennung. Die echte Fahrzeit bleibt im Aktor eingestellt und wird vom Modul nicht verändert.
    - Andere Aktoren: Gerätetyp „Benutzerdefiniert“ und Rohwert bei offen/zu eintragen (z. B. 100 / 0).
-4. **Positionen:** Tag, Nacht, Beschattung, Hitzeschutz, Lüftung, Aussperrschutz, Sturm, Abwesenheit (jeweils 100 % = offen).
+4. **Positionen:** Tag, Nacht, Beschattung, Hitzeschutz, Lüftung, Sturm, Abwesenheit (jeweils 100 % = offen).
 5. **Fenster und Tür:** Kontakt (HmIP-SWDO, Wert > 0 = offen) oder Drehgriff (HmIP-SRH / HM-Sec-RHS: 0 = zu, 1 = gekippt, 2 = offen). Bei offen: Aussperrschutz oder Lüftung, bei gekippt: Lüftung oder nichts.
 6. **Fahrzeiten: Öffnen und Schließen** (pro Rollladen frei wählbar):
 
@@ -198,21 +211,23 @@ So bindest du die Kacheln ein (IP-Symcon 9):
 
 Die erste zutreffende Regel von oben gewinnt. Gefahren wird nur, wenn sich das Ziel ändert.
 
-1. **Alarm ausgelöst** (und Schalter „Bei Alarm alle hoch“) → 100 %, auch bei inaktiver Automatik
+1. **Feueralarm** → 100 %, **Einbruchalarm** → je nach Einstellung nichts / 0 % / 100 % (Schalter „Bei Alarm Rollläden fahren“ an, Rollladen fährt mit), auch bei inaktiver Automatik
 2. **Automatik aus** (Rollladen oder zentral) → keine automatische Fahrt
-3. **Frostschutz** → keine automatische Fahrt
-4. **Sturm** → Sturmposition
+3. **Sturm** → Sturmposition
+4. **Abwesenheit / Alarm scharf beginnt** → hebt eine Handbedienung von davor auf
 5. **Handbetrieb mit Sperrzeit** → bleibt stehen
 6. **Abwesenheit** (nur Rollläden mit Schalter „Bei Abwesenheit schließen“) → Abwesenheitsposition
 7. **Alarmanlage scharf** (nur Rollläden mit Schalter „Bei Alarm scharf schließen“) → 0 %
-8. **Nacht** → Nachtposition (mit Sommerlüften: Lüftungsposition)
+8. **Nacht** → Nachtposition (mit Sommerlüften: Lüftungsposition, Weihnachtsbeleuchtung: offen bis zur Uhrzeit)
 9. **Hitzeschutz / Beschattung** → Hitze- bzw. Beschattungsposition
 10. **Tag** → Tagposition
+
+Zum Schluss **Frostschutz** (Schalter an, Außentemperatur ≤ Frostgrenze): Schließen nur bis zur Frost-Position (außer Abwesenheit, Alarm scharf, Einbruchalarm), unten stehende Rollläden fahren nicht hoch (außer Feueralarm, Sturm).
 
 Danach zwei Begrenzungen, die nur nach oben korrigieren:
 
 - **Lüften** (gekipptes Fenster): nicht tiefer als Lüftungsposition, außer bei Sturm, Abwesenheit oder scharfer Alarmanlage.
-- **Aussperrschutz** (Tür/Fenster offen): nicht tiefer als Aussperrposition, immer, auch bei Sturm und „Alle ab“.
+- **Aussperrschutz** (Tür/Fenster offen): Rollladen fährt nicht weiter nach unten (bleibt stehen), immer, auch bei Sturm und „Alle ab“.
 
 **Welcher Wochenplan gilt:** Feiertag oder Ferien → Plan Feiertag; sonst Plan Normal. Hat ein Rollladen eigene Wochenpläne, nimmt er seinen eigenen Plan dieses Typs.
 

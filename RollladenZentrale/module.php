@@ -62,6 +62,12 @@ class RollladenZentrale extends IPSModule
         $this->RegisterPropertyBoolean('AlarmArmedInvert', false);
         $this->RegisterPropertyInteger('AlarmTriggeredVariable', 0);
         $this->RegisterPropertyBoolean('AlarmTriggeredInvert', false);
+        // ab 1.37: Einbruchalarm-Reaktion 0 nichts tun, 1 alle schließen, 2 alle hoch; Feueralarm fährt immer alle hoch
+        $this->RegisterPropertyInteger('BurglarAction', 0);
+        $this->RegisterPropertyInteger('FireAlarmVariable', 0);
+        $this->RegisterPropertyBoolean('FireAlarmInvert', false);
+        $this->RegisterAttributeBoolean('FrostMigrated', false);
+        $this->RegisterAttributeInteger('CloseSince', 0);
 
         // Sturm
         $this->RegisterPropertyInteger('StormVariable', 0);
@@ -133,12 +139,22 @@ class RollladenZentrale extends IPSModule
         $this->RegisterVariableBoolean('Automatik', 'Automatik', 'ROL.Switch', 10);
         $this->RegisterVariableInteger('Zentral', 'Alle Rollläden', 'ROL.Central', 20);
         $this->RegisterVariableBoolean('Beschattung', 'Beschattung aktiv', 'ROL.Switch', 30);
-        $this->RegisterVariableBoolean('AlarmAlleHoch', 'Bei Alarm alle hoch', 'ROL.Switch', 40);
+        $this->RegisterVariableBoolean('AlarmAlleHoch', 'Bei Alarm Rollläden fahren', 'ROL.Switch', 40);
+        $alarmVar = $this->GetIDForIdent('AlarmAlleHoch');
+        if (IPS_GetName($alarmVar) === 'Bei Alarm alle hoch') {
+            IPS_SetName($alarmVar, 'Bei Alarm Rollläden fahren'); // 1.37: Feuer- und Einbruchalarm getrennt
+        }
         $this->RegisterVariableBoolean('AbwesenheitSchliessen', 'Abwesenheit/Scharf schließen', 'ROL.Switch', 50);
         $this->RegisterVariableBoolean('Sturmschutz', 'Sturmschutz aktiv', 'ROL.Switch', 60);
         $this->RegisterVariableBoolean('Sommerlueften', 'Sommerlüften', 'ROL.Switch', 70);
         $this->RegisterVariableBoolean('Urlaubsmodus', 'Urlaubsmodus (Zufall)', 'ROL.Switch', 80);
         $this->RegisterVariableBoolean('Weihnachtsbeleuchtung', 'Weihnachtsbeleuchtung', 'ROL.Switch', 90);
+        $this->RegisterVariableBoolean('Frostschutz', 'Frostschutz', 'ROL.Switch', 95);
+        if (!$this->ReadAttributeBoolean('FrostMigrated')) {
+            // 1.37: Frostschutz ist jetzt ein Schalter, Startwert aus der bisherigen Einstellung
+            $this->SetValue('Frostschutz', $this->ReadPropertyBoolean('FrostEnabled'));
+            $this->WriteAttributeBoolean('FrostMigrated', true);
+        }
         $this->UnregisterVariable('HomeofficeHeute'); // Homeoffice entfernt (1.34)
         $this->RegisterVariableBoolean('FeiertagManuell', 'Heute Feiertag (manuell)', 'ROL.Switch', 100);
         $this->RegisterVariableBoolean('FerienManuell', 'Ferien (manuell)', 'ROL.Switch', 110);
@@ -159,7 +175,7 @@ class RollladenZentrale extends IPSModule
         }
 
         foreach (['Automatik', 'Zentral', 'Beschattung', 'AlarmAlleHoch', 'AbwesenheitSchliessen', 'Sturmschutz',
-            'Sommerlueften', 'Urlaubsmodus', 'Weihnachtsbeleuchtung', 'FeiertagManuell', 'FerienManuell'] as $ident) {
+            'Sommerlueften', 'Urlaubsmodus', 'Weihnachtsbeleuchtung', 'Frostschutz', 'FeiertagManuell', 'FerienManuell'] as $ident) {
             $this->EnableAction($ident);
         }
 
@@ -177,7 +193,7 @@ class RollladenZentrale extends IPSModule
             }
         }
         $this->RegisterMessage(0, IPS_KERNELSTARTED);
-        foreach (['PresenceVariable', 'AlarmArmedVariable', 'AlarmTriggeredVariable', 'StormVariable', 'WindVariable', 'HolidayVariable', 'VacationVariable'] as $prop) {
+        foreach (['PresenceVariable', 'AlarmArmedVariable', 'AlarmTriggeredVariable', 'FireAlarmVariable', 'StormVariable', 'WindVariable', 'HolidayVariable', 'VacationVariable'] as $prop) {
             $id = $this->ReadPropertyInteger($prop);
             if ($this->VarOk($id)) {
                 $this->RegisterMessage($id, VM_UPDATE);
@@ -203,8 +219,8 @@ class RollladenZentrale extends IPSModule
             $this->ApplyChanges();
             return;
         }
-        if ($Message === VM_UPDATE) {
-            // Sicherheitsrelevante Änderung: sofort auswerten
+        if ($Message === VM_UPDATE && !empty($Data[1])) {
+            // Sicherheitsrelevante Änderung: sofort auswerten (nur bei echter Wertänderung)
             $this->UpdateState(false);
         }
     }
@@ -224,6 +240,7 @@ class RollladenZentrale extends IPSModule
             case 'Sommerlueften':
             case 'Urlaubsmodus':
             case 'Weihnachtsbeleuchtung':
+            case 'Frostschutz':
             case 'FeiertagManuell':
             case 'FerienManuell':
                 $this->SetValue($Ident, (bool) $Value);
@@ -233,7 +250,7 @@ class RollladenZentrale extends IPSModule
             case 'VisuToggle':
                 $ident = (string) $Value;
                 $allowed = ['Automatik', 'Beschattung', 'AlarmAlleHoch', 'AbwesenheitSchliessen', 'Sturmschutz',
-                    'Sommerlueften', 'Urlaubsmodus', 'Weihnachtsbeleuchtung', 'FeiertagManuell', 'FerienManuell'];
+                    'Sommerlueften', 'Urlaubsmodus', 'Weihnachtsbeleuchtung', 'Frostschutz', 'FeiertagManuell', 'FerienManuell'];
                 if (in_array($ident, $allowed, true)) {
                     $this->RequestAction($ident, !$this->GetValue($ident));
                 }
@@ -343,8 +360,20 @@ class RollladenZentrale extends IPSModule
     /** Neuer Protokolleintrag. Art: Fahrten, Sicherheit, Fehler, Planwechsel. */
     public function AddLog(string $Shutter, string $Action, string $Reason, string $Source, string $Result, string $Kind)
     {
+        $this->WriteLog(0, $Shutter, $Action, $Reason, $Source, $Result, $Kind);
+    }
+
+    /** Protokolleintrag eines Rollladens, zugeordnet über die ID (Umbenennen ändert den Verlauf nicht). */
+    public function AddShutterLog(int $ShutterID, string $Action, string $Reason, string $Source, string $Result, string $Kind)
+    {
+        $this->WriteLog($ShutterID, @IPS_ObjectExists($ShutterID) ? IPS_GetName($ShutterID) : (string) $ShutterID, $Action, $Reason, $Source, $Result, $Kind);
+    }
+
+    private function WriteLog(int $id, string $Shutter, string $Action, string $Reason, string $Source, string $Result, string $Kind)
+    {
         $entry = [
             't'      => time(),
+            'id'     => $id,
             'name'   => $Shutter,
             'action' => $Action,
             'reason' => $Reason,
@@ -352,16 +381,25 @@ class RollladenZentrale extends IPSModule
             'result' => $Result,
             'kind'   => $Kind
         ];
-        $log = json_decode($this->ReadAttributeString('Log'), true);
-        if (!is_array($log)) {
-            $log = [];
+        // Lesen-Ändern-Schreiben unter Sperre: mehrere Rollläden schreiben gleichzeitig ins Protokoll
+        $sem = 'ROLZ_Log_' . $this->InstanceID;
+        $got = IPS_SemaphoreEnter($sem, 5000);
+        try {
+            $log = json_decode($this->ReadAttributeString('Log'), true);
+            if (!is_array($log)) {
+                $log = [];
+            }
+            array_unshift($log, $entry);
+            $max = max(10, $this->ReadPropertyInteger('LogSize'));
+            if (count($log) > $max) {
+                $log = array_slice($log, 0, $max);
+            }
+            $this->WriteAttributeString('Log', json_encode($log));
+        } finally {
+            if ($got) {
+                IPS_SemaphoreLeave($sem);
+            }
         }
-        array_unshift($log, $entry);
-        $max = max(10, $this->ReadPropertyInteger('LogSize'));
-        if (count($log) > $max) {
-            $log = array_slice($log, 0, $max);
-        }
-        $this->WriteAttributeString('Log', json_encode($log));
 
         if ($this->ReadPropertyBoolean('LogFile')) {
             $dir = IPS_GetLogDir();
@@ -374,7 +412,7 @@ class RollladenZentrale extends IPSModule
     /** Push-Nachricht. Art: storm, alarm, lockout, error. */
     public function Notify(string $Kind, string $Title, string $Text)
     {
-        $map = ['storm' => 'NotifyStorm', 'alarm' => 'NotifyAlarm', 'lockout' => 'NotifyLockout', 'error' => 'NotifyError'];
+        $map = ['storm' => 'NotifyStorm', 'alarm' => 'NotifyAlarm', 'fire' => 'NotifyAlarm', 'lockout' => 'NotifyLockout', 'error' => 'NotifyError'];
         if (!isset($map[$Kind]) || !$this->ReadPropertyBoolean($map[$Kind])) {
             return;
         }
@@ -422,7 +460,9 @@ class RollladenZentrale extends IPSModule
         }
         $data = is_string($raw) ? json_decode($raw, true) : null;
         if (!is_array($data)) {
-            $this->SendDebug('Ferien', 'Abruf fehlgeschlagen', 0);
+            // in 1 Stunde erneut versuchen statt erst morgen
+            $this->WriteAttributeInteger('OnlineVacationsFetched', time() - 86400 + 3600);
+            $this->SendDebug('Ferien', 'Abruf fehlgeschlagen, neuer Versuch in 1 Stunde', 0);
             return;
         }
         $list = [];
@@ -464,7 +504,7 @@ class RollladenZentrale extends IPSModule
         $logRows = [];
         foreach (array_slice(json_decode($this->ReadAttributeString('Log'), true) ?: [], 0, 200) as $e) {
             $row = $this->FormatLogEntry($e);
-            unset($row['ts']);
+            unset($row['ts'], $row['id']);
             if ($row['result'] === 'Fehler') {
                 $row['rowColor'] = '#FFC0C0';
             }
@@ -789,6 +829,13 @@ class RollladenZentrale extends IPSModule
 
     private function UpdateState(bool $fromTimer)
     {
+        $this->Locked('ROLZ_State', function () use ($fromTimer) {
+            $this->UpdateStateLocked($fromTimer);
+        });
+    }
+
+    private function UpdateStateLocked(bool $fromTimer)
+    {
         $now = time();
         $old = json_decode($this->ReadAttributeString('State'), true) ?: [];
 
@@ -833,11 +880,32 @@ class RollladenZentrale extends IPSModule
         $presence = $this->ReadFlag($this->ReadPropertyInteger('PresenceVariable'), $this->ReadPropertyBoolean('PresenceInvert'));
         $armed = $this->ReadFlag($this->ReadPropertyInteger('AlarmArmedVariable'), $this->ReadPropertyBoolean('AlarmArmedInvert'));
         $triggered = $this->ReadFlag($this->ReadPropertyInteger('AlarmTriggeredVariable'), $this->ReadPropertyBoolean('AlarmTriggeredInvert'));
+        $fireRaw = $this->ReadFlag($this->ReadPropertyInteger('FireAlarmVariable'), $this->ReadPropertyBoolean('FireAlarmInvert'));
         $closeEnabled = $this->GetValue('AbwesenheitSchliessen');
-        $alarm = ($triggered === true) && $this->GetValue('AlarmAlleHoch');
-        if ($alarm && empty($old['alarm'])) {
-            $this->AddLog('Zentrale', 'Alarm: alle Rollläden auf', 'Alarmanlage ausgelöst', 'Zentrale', 'erreicht', 'Sicherheit');
-            $this->Notify('alarm', 'Alarm', 'Alarm ausgelöst: alle Rollläden fahren hoch.');
+        $react = (bool) $this->GetValue('AlarmAlleHoch');
+        // Feueralarm: alle hoch (Fluchtwege). Einbruchalarm: wählbar nichts tun / alle schließen / alle hoch.
+        $fire = $react && $fireRaw === true;
+        $burglarAction = $this->ReadPropertyInteger('BurglarAction');
+        $burglar = ($react && $triggered === true && in_array($burglarAction, [1, 2], true)) ? $burglarAction : 0;
+        $alarm = $fire || $burglar > 0;
+        if ($fire && empty($old['fire'])) {
+            $this->AddLog('Zentrale', 'Feueralarm: alle Rollläden auf', 'Feueralarm ausgelöst', 'Zentrale', 'erreicht', 'Sicherheit');
+            $this->Notify('fire', 'Feueralarm', 'Feueralarm ausgelöst: alle Rollläden fahren hoch.');
+        }
+        if ($burglar > 0 && (int) ($old['burglar'] ?? 0) !== $burglar) {
+            $txt = $burglar === 1 ? 'alle Rollläden schließen' : 'alle Rollläden auf';
+            $this->AddLog('Zentrale', 'Einbruchalarm: ' . $txt, 'Alarmanlage ausgelöst', 'Zentrale', 'erreicht', 'Sicherheit');
+            $this->Notify('alarm', 'Einbruchalarm', 'Alarm ausgelöst: ' . $txt . '.');
+        }
+        // Beginn von Abwesenheit/Scharf merken: Handbedienung von davor wird dann aufgehoben
+        $closeNow = $closeEnabled && ($presence === false || $armed === true);
+        $closeSince = $this->ReadAttributeInteger('CloseSince');
+        if ($closeNow && $closeSince === 0) {
+            $closeSince = $now;
+            $this->WriteAttributeInteger('CloseSince', $now);
+        } elseif (!$closeNow && $closeSince !== 0) {
+            $closeSince = 0;
+            $this->WriteAttributeInteger('CloseSince', 0);
         }
 
         // Sturm
@@ -851,12 +919,15 @@ class RollladenZentrale extends IPSModule
             'ts'            => $now,
             'auto'          => (bool) $this->GetValue('Automatik'),
             'alarm'         => $alarm,
+            'fire'          => $fire,
+            'burglar'       => $burglar,
+            'closeSince'    => $closeSince,
             'armed'         => $closeEnabled && $armed === true,
             'absent'        => $closeEnabled && $presence === false,
             'storm'         => $storm && $this->GetValue('Sturmschutz'),
             'stormRaw'      => $storm,
             // Temperatur mit Hysterese: Hitze aus erst unter Grenze − Hysterese, Frost aus erst über Grenze + Hysterese
-            'frost'         => $this->ReadPropertyBoolean('FrostEnabled') && $temperature !== null
+            'frost'         => (bool) $this->GetValue('Frostschutz') && $temperature !== null
                 && $temperature <= $this->ReadPropertyFloat('FrostThreshold') + (!empty($old['frost']) ? $this->ReadPropertyFloat('TempHysteresis') : 0),
             'heat'          => $temperature !== null
                 && $temperature >= $this->ReadPropertyFloat('HeatThreshold') - (!empty($old['heat']) ? $this->ReadPropertyFloat('TempHysteresis') : 0),
@@ -883,7 +954,9 @@ class RollladenZentrale extends IPSModule
             'phaseIdNormal' => $phaseIdNormal,
             'stagger'       => max(0, $this->ReadPropertyInteger('StaggerSeconds')),
             'dutyHigh'      => $dutyHigh,
-            'xmas'          => (bool) $this->GetValue('Weihnachtsbeleuchtung')
+            'xmas'          => (bool) $this->GetValue('Weihnachtsbeleuchtung'),
+            // automatische Reihenfolge beim gestaffelten Fahren (Position in der Liste, ab 0)
+            'order'         => array_flip($this->GetShutters())
         ];
         $this->WriteAttributeString('State', json_encode($state));
 
@@ -898,13 +971,15 @@ class RollladenZentrale extends IPSModule
             $this->SetValueIfChanged('Elevation', round($elevation, 1));
         }
         $this->SetValueIfChanged('SturmAktiv', $storm);
-        $this->SetValueIfChanged('AlarmAktiv', $triggered === true);
+        $this->SetValueIfChanged('AlarmAktiv', $triggered === true || $fireRaw === true);
         $statusParts = [$dayActive ? 'Tag' : 'Nacht', 'Plan ' . $plan];
         if ($state['storm']) {
             $statusParts[] = 'Sturm';
         }
-        if ($alarm) {
-            $statusParts[] = 'Alarm';
+        if ($fire) {
+            $statusParts[] = 'Feueralarm';
+        } elseif ($burglar > 0) {
+            $statusParts[] = 'Einbruchalarm';
         }
         if ($state['frost']) {
             $statusParts[] = 'Frostschutz';
@@ -918,9 +993,9 @@ class RollladenZentrale extends IPSModule
         $this->SetValueIfChanged('Status', implode(' · ', $statusParts));
 
         // Rollläden anstoßen: jede Minute oder bei relevanter Änderung
-        $key = json_encode([$state['auto'], $alarm, $state['armed'], $state['absent'], $state['storm'], $state['frost'], $dayActive, $dayNormal, $plan, $state['summerVent'], $state['shadeEnabled'], $dutyHigh, $state['xmas']]);
+        $key = json_encode([$state['auto'], $fire, $burglar, $state['armed'], $state['absent'], $state['storm'], $state['frost'], $dayActive, $dayNormal, $plan, $state['summerVent'], $state['shadeEnabled'], $dutyHigh, $state['xmas']]);
         if ($fromTimer || $key !== $this->ReadAttributeString('LastBroadcast')) {
-            $this->WriteAttributeString('LastBroadcast', $key);
+            $this->WriteAttrString('LastBroadcast', $key);
             foreach ($this->GetShutters() as $id) {
                 ROL_Evaluate($id);
             }
@@ -976,12 +1051,16 @@ class RollladenZentrale extends IPSModule
                 break;
         }
         $raw = $planDay && $sensor;
+        // Plan hat gerade umgeschaltet? Dann gilt die Planzeit ohne Sensor-Verzögerung.
+        $planChanged = array_key_exists('plan', $st) && $st['plan'] !== null && $st['plan'] !== $planDay;
 
         if ($current === null) {
             $st = ['day' => $raw, 'pendVal' => null, 'pendAt' => 0];
         } elseif ($raw !== $current) {
             if ($st['pendVal'] !== $raw) {
-                $delay = ($planDay ? $this->ReadPropertyInteger('DayNightDelay') : 0) * 60;
+                // Verzögerung nur, wenn der Sensor den Wechsel auslöst (nicht bei „nur nach Wochenplan“ oder Planwechsel)
+                $bySensor = $this->ReadPropertyInteger('DayMode') !== 0 && $planDay && !$planChanged;
+                $delay = ($bySensor ? $this->ReadPropertyInteger('DayNightDelay') : 0) * 60;
                 if ($this->GetValue('Urlaubsmodus')) {
                     $delay += random_int(0, max(0, $this->ReadPropertyInteger('RandomMax')) * 60);
                 }
@@ -995,8 +1074,9 @@ class RollladenZentrale extends IPSModule
             $st['pendVal'] = null;
             $st['pendAt'] = 0;
         }
+        $st['plan'] = $planDay;
         $all[$key] = $st;
-        $this->WriteAttributeString('DayState', json_encode($all));
+        $this->WriteAttrString('DayState', json_encode($all));
         return (bool) $st['day'];
     }
 
@@ -1008,7 +1088,7 @@ class RollladenZentrale extends IPSModule
             || ($wind !== null && $wind >= $this->ReadPropertyFloat('WindThreshold'));
         $until = $this->ReadAttributeInteger('StormUntil');
         if ($active) {
-            $this->WriteAttributeInteger('StormUntil', $now + $this->ReadPropertyInteger('StormHold') * 60);
+            $this->WriteAttrInt('StormUntil', $now + $this->ReadPropertyInteger('StormHold') * 60);
             if (empty($old['stormRaw'])) {
                 $txt = [];
                 if ($warn !== null) {
@@ -1391,7 +1471,7 @@ class RollladenZentrale extends IPSModule
         $toggles = [];
         foreach (['Automatik' => 'Automatik', 'Beschattung' => 'Beschattung', 'AlarmAlleHoch' => 'Bei Alarm alle hoch',
             'AbwesenheitSchliessen' => 'Abwesenheit schließen', 'Sturmschutz' => 'Sturmschutz', 'Sommerlueften' => 'Sommerlüften',
-            'Urlaubsmodus' => 'Urlaubsmodus', 'Weihnachtsbeleuchtung' => 'Weihnachtsbeleuchtung'] as $ident => $label) {
+            'Urlaubsmodus' => 'Urlaubsmodus', 'Weihnachtsbeleuchtung' => 'Weihnachtsbeleuchtung', 'Frostschutz' => 'Frostschutz'] as $ident => $label) {
             $toggles[] = ['key' => $ident, 'label' => $label, 'on' => (bool) $this->GetValue($ident)];
         }
         $chips = [];
@@ -1417,8 +1497,10 @@ class RollladenZentrale extends IPSModule
         if (!empty($state['storm'])) {
             $warn[] = 'Sturm';
         }
-        if (!empty($state['alarm'])) {
-            $warn[] = 'Alarm';
+        if (!empty($state['fire'])) {
+            $warn[] = 'Feueralarm';
+        } elseif (!empty($state['alarm'])) {
+            $warn[] = 'Einbruchalarm';
         }
         if (!empty($state['frost'])) {
             $warn[] = 'Frostschutz';
@@ -1434,6 +1516,7 @@ class RollladenZentrale extends IPSModule
         return [
             't'      => date('d.m. H:i:s', (int) $e['t']),
             'ts'     => (int) $e['t'],
+            'id'     => (int) ($e['id'] ?? 0),
             'name'   => $e['name'],
             'action' => $e['action'],
             'reason' => $e['reason'],

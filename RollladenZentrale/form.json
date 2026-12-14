@@ -196,14 +196,13 @@
                             "minimum": 0
                         },
                         {
-                            "type": "CheckBox",
-                            "name": "FrostEnabled",
-                            "caption": "Frostschutz"
+                            "type": "Label",
+                            "caption": "Frostschutz ein/aus: Schalter „Frostschutz“ unter der Zentrale bzw. in der Übersicht."
                         },
                         {
                             "type": "NumberSpinner",
                             "name": "FrostThreshold",
-                            "caption": "keine Automatikfahrt bis",
+                            "caption": "Frost bis",
                             "suffix": " °C",
                             "digits": 1
                         }
@@ -255,7 +254,7 @@
                         {
                             "type": "SelectVariable",
                             "name": "AlarmTriggeredVariable",
-                            "caption": "Alarm ausgelöst"
+                            "caption": "Einbruchalarm ausgelöst"
                         },
                         {
                             "type": "CheckBox",
@@ -263,6 +262,44 @@
                             "caption": "invertieren"
                         }
                     ]
+                },
+                {
+                    "type": "Select",
+                    "name": "BurglarAction",
+                    "caption": "Bei Einbruchalarm",
+                    "options": [
+                        {
+                            "caption": "alle hoch",
+                            "value": 2
+                        },
+                        {
+                            "caption": "alle schließen",
+                            "value": 1
+                        },
+                        {
+                            "caption": "nichts tun",
+                            "value": 0
+                        }
+                    ]
+                },
+                {
+                    "type": "RowLayout",
+                    "items": [
+                        {
+                            "type": "SelectVariable",
+                            "name": "FireAlarmVariable",
+                            "caption": "Feueralarm / Rauchmelder ausgelöst"
+                        },
+                        {
+                            "type": "CheckBox",
+                            "name": "FireAlarmInvert",
+                            "caption": "invertieren"
+                        }
+                    ]
+                },
+                {
+                    "type": "Label",
+                    "caption": "Feueralarm fährt alle Rollläden hoch (Fluchtwege, Feuerwehr). Beide Alarme wirken nur, wenn der Schalter „Bei Alarm Rollläden fahren“ an ist. Pro Rollladen abschaltbar."
                 }
             ]
         },

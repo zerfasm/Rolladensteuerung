@@ -42,7 +42,6 @@ class Rollladen extends IPSModule
         $this->RegisterPropertyInteger('ShadePosition', 60);
         $this->RegisterPropertyInteger('HeatPosition', 30);
         $this->RegisterPropertyInteger('VentPosition', 20);
-        $this->RegisterPropertyInteger('LockoutPosition', 100);
         $this->RegisterPropertyInteger('StormPosition', 0);
         $this->RegisterPropertyInteger('AbsencePosition', 0);
 
@@ -87,6 +86,10 @@ class Rollladen extends IPSModule
         $this->RegisterPropertyBoolean('SummerVent', false);
         $this->RegisterPropertyInteger('StaggerOrder', 1);
         $this->RegisterPropertyBoolean('NotifyEnabled', true);
+        // ab 1.37: Frost und Alarm pro Rollladen
+        $this->RegisterPropertyBoolean('FrostProtect', true);
+        $this->RegisterPropertyInteger('FrostPosition', 5);
+        $this->RegisterPropertyBoolean('AlarmFollow', true);
 
         // Laufzeit
         $this->RegisterAttributeInteger('LastTarget', -1);
@@ -117,6 +120,12 @@ class Rollladen extends IPSModule
         $this->RegisterAttributeBoolean('LockoutActive', false);
         $this->RegisterAttributeInteger('OwnPhase', 1);
         $this->RegisterAttributeInteger('LastDay', -1);
+        // ab 1.37
+        $this->RegisterAttributeString('LastCommand', '');   // letzte eigene Fahrt {t, from, to, dur, src}
+        $this->RegisterAttributeInteger('Retries', 0);
+        $this->RegisterAttributeInteger('RetryTarget', -1);
+        $this->RegisterAttributeInteger('ManualStart', 0);
+        $this->RegisterAttributeInteger('MoveChecks', 0);
 
         $this->RegisterTimer('MoveCheck', 0, 'ROL_MoveCheck($_IPS[\'TARGET\']);');
         $this->RegisterTimer('Pending', 0, 'ROL_RunPending($_IPS[\'TARGET\']);');
@@ -234,26 +243,40 @@ class Rollladen extends IPSModule
         if ($Message !== VM_UPDATE) {
             return;
         }
+        $this->Locked('ROL', function () use ($SenderID, $Data) {
+            $this->OnVariableUpdate($SenderID, !empty($Data[1]));
+        });
+    }
+
+    private function OnVariableUpdate(int $SenderID, bool $changed)
+    {
         $feedback = $this->FeedbackVariable();
         if ($SenderID === $feedback) {
-            $this->OnPositionFeedback();
+            $this->OnPositionFeedback($changed);
         }
-        if ($SenderID === $this->ReadPropertyInteger('ActivityVariable')) {
+        if ($SenderID === $this->ReadPropertyInteger('ActivityVariable') && $changed) {
             $a = (int) $this->ReadNumber($SenderID);
             $this->SetValue('Fahrstatus', in_array($a, [1, 2], true) ? $a : 0);
             $this->OnActivity($a);
             $this->NotifyChange();
         }
-        if ($SenderID === $this->ReadPropertyInteger('WindowVariable')) {
+        if ($SenderID === $this->ReadPropertyInteger('WindowVariable') && $changed) {
             $this->OnWindowChange();
         }
-        if ($SenderID === $this->ReadPropertyInteger('UnreachVariable') && $this->ReadFlag($SenderID) === true) {
+        if ($SenderID === $this->ReadPropertyInteger('UnreachVariable') && $changed && $this->ReadFlag($SenderID) === true) {
             $this->SendDebug('Erreichbarkeit', 'UNREACH = true', 0);
             $this->Log('Warnung', 'CCU meldet Aktor nicht erreichbar (UNREACH)', 'CCU', 'Warnung', 'Fehler');
         }
     }
 
     public function RequestAction($Ident, $Value)
+    {
+        $this->Locked('ROL', function () use ($Ident, $Value) {
+            $this->HandleAction((string) $Ident, $Value);
+        });
+    }
+
+    private function HandleAction(string $Ident, $Value)
     {
         switch ($Ident) {
             case 'Position':
@@ -686,6 +709,13 @@ class Rollladen extends IPSModule
     /** Hebt die Sperrzeit nach Handbedienung auf. */
     public function ClearManual()
     {
+        $this->Locked('ROL', function () {
+            $this->ClearManualNow();
+        });
+    }
+
+    private function ClearManualNow()
+    {
         $this->WriteAttributeInteger('ManualUntil', 0);
         $this->SetValue('Handbetrieb', false);
         $this->WriteAttributeInteger('LastTarget', -1);
@@ -695,6 +725,13 @@ class Rollladen extends IPSModule
 
     /** Befehl aus Kachel oder Steuerungsvariable: up, stop, down, vent, pos, toggle:<Ident>. */
     public function VisuCommand(string $Cmd, int $Value)
+    {
+        $this->Locked('ROL', function () use ($Cmd, $Value) {
+            $this->VisuCommandNow($Cmd, $Value);
+        });
+    }
+
+    private function VisuCommandNow(string $Cmd, int $Value)
     {
         switch ($Cmd) {
             case 'up':
@@ -728,6 +765,13 @@ class Rollladen extends IPSModule
     /** Zentralbefehl: up, down, stop, vent. */
     public function CentralCommand(string $Cmd)
     {
+        $this->Locked('ROL', function () use ($Cmd) {
+            $this->CentralCommandNow($Cmd);
+        });
+    }
+
+    private function CentralCommandNow(string $Cmd)
+    {
         if ($Cmd === 'stop') {
             $this->ClearPending();
             $this->StopMotor('Zentralbefehl');
@@ -743,13 +787,34 @@ class Rollladen extends IPSModule
         $this->StartManual();
         $this->WriteAttributeInteger('LastTarget', $target);
         $this->WriteAttributeString('LastReason', $reason);
-        $state = $this->ControllerState();
-        $delay = ($state !== null ? (int) $state['stagger'] : 0) * max(0, $this->ReadPropertyInteger('StaggerOrder') - 1);
-        $this->Schedule($target, $reason, 'Zentralbefehl', $delay);
+        $this->Schedule($target, $reason, 'Zentralbefehl', $this->StaggerDelay($this->ControllerState()));
     }
 
     /** Prioritätenlogik auswerten (wird von der Zentrale jede Minute aufgerufen). */
     public function Evaluate()
+    {
+        $this->Locked('ROL', function () {
+            $this->EvaluateNow();
+        });
+    }
+
+    /** Verzögerung beim gestaffelten Fahren: eigene Reihenfolge (ab 2) oder automatisch nach Position in der Liste der Zentrale. */
+    private function StaggerDelay(?array $state): int
+    {
+        if ($state === null) {
+            return 0;
+        }
+        $order = $this->ReadPropertyInteger('StaggerOrder');
+        if ($order > 1) {
+            $index = $order - 1;
+        } else {
+            $map = is_array($state['order'] ?? null) ? $state['order'] : [];
+            $index = (int) ($map[$this->InstanceID] ?? ($map[(string) $this->InstanceID] ?? 0));
+        }
+        return (int) ($state['stagger'] ?? 0) * max(0, $index);
+    }
+
+    private function EvaluateNow()
     {
         if (IPS_GetKernelRunlevel() !== KR_READY) {
             return;
@@ -765,7 +830,7 @@ class Rollladen extends IPSModule
         if ($last !== -1 && $last !== (int) $dayInfo[0]) {
             $this->WriteAttributeInteger('OwnPhase', $this->ReadAttributeInteger('OwnPhase') + 1);
         }
-        $this->WriteAttributeInteger('LastDay', (int) $dayInfo[0]);
+        $this->WriteAttrInt('LastDay', (int) $dayInfo[0]);
         if ($this->GetValue('Zeiten') !== $dayInfo[2]) {
             $this->SetValue('Zeiten', $dayInfo[2]);
         }
@@ -809,12 +874,18 @@ class Rollladen extends IPSModule
             $this->NotifyChange();
             return;
         }
-        $delay = $safety ? 0 : (int) $state['stagger'] * max(0, $this->ReadPropertyInteger('StaggerOrder') - 1);
-        $this->Schedule($target, $reason, 'Automatik', $delay);
+        $this->Schedule($target, $reason, 'Automatik', $safety ? 0 : $this->StaggerDelay($state));
     }
 
     /** Timer: verzögerte (gestaffelte) Fahrt ausführen. */
     public function RunPending()
+    {
+        $this->Locked('ROL', function () {
+            $this->RunPendingNow();
+        });
+    }
+
+    private function RunPendingNow()
     {
         $this->SetTimerInterval('Pending', 0);
         $p = json_decode($this->ReadAttributeString('Pending'), true);
@@ -827,7 +898,23 @@ class Rollladen extends IPSModule
     /** Timer: nach der Fahrzeit prüfen, ob die Position erreicht wurde. */
     public function MoveCheck()
     {
+        $this->Locked('ROL', function () {
+            $this->MoveCheckNow();
+        });
+    }
+
+    private function MoveCheckNow()
+    {
         $this->SetTimerInterval('MoveCheck', 0);
+        // Aktor meldet noch Fahrt (Fahrzeit zu kurz eingestellt): Überwachung verlängern statt Fehler/Handbetrieb
+        $act = $this->ReadNumber($this->ReadPropertyInteger('ActivityVariable'));
+        if ($act !== null && in_array((int) $act, [1, 2], true) && $this->ReadAttributeInteger('MoveChecks') < 6) {
+            $this->WriteAttributeInteger('MoveChecks', $this->ReadAttributeInteger('MoveChecks') + 1);
+            $this->SendDebug('Fahrüberwachung', 'Aktor fährt noch, prüfe in 10 s erneut', 0);
+            $this->SetTimerInterval('MoveCheck', 10000);
+            return;
+        }
+        $this->WriteAttributeInteger('MoveChecks', 0);
         // nach Stopp und am Ende jeder Fahrt die echte Stellung aus der CCU holen
         $this->WriteAttributeBoolean('StopRefresh', false);
         $this->RefreshFeedback();
@@ -838,8 +925,14 @@ class Rollladen extends IPSModule
         $pos = $this->CurrentPosition();
         if ($target >= 0 && $pos !== null && abs($pos - $target) > 4) {
             $this->ReportError('Position nicht erreicht (' . $pos . ' % statt ' . $target . ' %)', 'Fahrüberwachung');
-        } elseif ($this->ReadAttributeBoolean('Error')) {
-            $this->WriteAttributeBoolean('Error', false);
+            $this->RetryLater();
+        } else {
+            if ($target >= 0) {
+                $this->WriteAttributeInteger('Retries', 0);
+            }
+            if ($this->ReadAttributeBoolean('Error')) {
+                $this->WriteAttributeBoolean('Error', false);
+            }
         }
         $this->WriteAttributeInteger('CommandTarget', -1);
         $this->NotifyChange();
@@ -889,9 +982,52 @@ class Rollladen extends IPSModule
     /** @return array [?int Ziel, string Grund, bool Sicherheitsfahrt] */
     private function Decide(array $s, array $dayInfo): array
     {
+        [$t, $r, $safe] = $this->DecideBase($s, $dayInfo);
+        return $this->ApplyFrost($s, $t, $r, $safe);
+    }
 
-        if (!empty($s['alarm'])) {
-            return [100, 'Alarm ausgelöst', true];
+    /**
+     * Frostschutz (1.37): Bei Frost nicht ganz schließen (Frost-Position), damit der Panzer nicht festfriert.
+     * Steht der Rollladen schon unten, fährt die Automatik ihn nicht hoch. Alle anderen Fahrten laufen normal.
+     * Abwesenheit, Alarmanlage scharf und Einbruchalarm schließen trotzdem ganz. Feueralarm und Sturm haben Vorrang.
+     */
+    private function ApplyFrost(array $s, ?int $t, string $r, bool $safe): array
+    {
+        if ($t === null || empty($s['frost']) || !$this->ReadPropertyBoolean('FrostProtect')) {
+            return [$t, $r, $safe];
+        }
+        if (in_array($r, ['Feueralarm', 'Einbruchalarm: alle hoch', 'Sturm'], true)) {
+            return [$t, $r, $safe];
+        }
+        $pos = $this->CurrentPosition();
+        if ($pos !== null && $pos <= 2 && $t > $pos + 1) {
+            return [null, 'Frostschutz: bleibt unten (könnte festgefroren sein)', false];
+        }
+        $fp = max(0, min(100, $this->ReadPropertyInteger('FrostPosition')));
+        $full = in_array($r, ['Abwesenheit', 'Alarmanlage scharf', 'Einbruchalarm: alle schließen'], true);
+        if (!$full && $t < $fp) {
+            return [$fp, $r . ' (Frost: nur bis ' . $fp . ' %)', $safe];
+        }
+        return [$t, $r, $safe];
+    }
+
+    /** @return array [?int Ziel, string Grund, bool Sicherheitsfahrt] */
+    private function DecideBase(array $s, array $dayInfo): array
+    {
+        // Alarm (1.37): Feueralarm fährt hoch, Einbruchalarm je nach Einstellung der Zentrale; pro Rollladen abschaltbar
+        if ($this->ReadPropertyBoolean('AlarmFollow')) {
+            if (!empty($s['fire'])) {
+                return [100, 'Feueralarm', true];
+            }
+            $burglar = (int) ($s['burglar'] ?? 0);
+            if ($burglar === 2) {
+                return [100, 'Einbruchalarm: alle hoch', true];
+            }
+            if ($burglar === 1) {
+                // nicht vor einer offenen Tür schließen (Aussperrschutz gilt weiter)
+                [$t, $r] = $this->ApplyWindowRule(0, 'Einbruchalarm: alle schließen', true);
+                return [$t, $r, true];
+            }
         }
         if (!$this->GetValue('Automatik')) {
             return [null, 'Automatik inaktiv', false];
@@ -899,14 +1035,18 @@ class Rollladen extends IPSModule
         if (empty($s['auto'])) {
             return [null, 'Automatik zentral aus', false];
         }
-        if (!empty($s['frost'])) {
-            return [null, 'Frostschutz: keine Fahrt', false];
-        }
-
         $target = null;
         $reason = '';
         $safety = false;
         $noVent = false;
+
+        // Abwesenheit/Alarm scharf hat Vorrang vor einer Handbedienung von davor (1.37).
+        // Wer während der Abwesenheit von Hand fährt, behält seinen Handbetrieb.
+        $closeWanted = (!empty($s['absent']) && $this->GetValue('AbwesenheitSchliessen'))
+            || (!empty($s['armed']) && $this->GetValue('AlarmScharfSchliessen'));
+        if ($closeWanted && $this->ManualActive() && $this->ReadAttributeInteger('ManualStart') < (int) ($s['closeSince'] ?? 0)) {
+            $this->EndManual(!empty($s['absent']) ? 'Abwesenheit beginnt' : 'Alarmanlage scharf');
+        }
 
         if (!empty($s['storm']) && $this->ReadPropertyBoolean('StormProtection')) {
             $target = $this->ReadPropertyInteger('StormPosition');
@@ -994,6 +1134,11 @@ class Rollladen extends IPSModule
         $want = !empty($s['shadeEnabled']) && $this->GetValue('Beschattung') && $inSun && ($bright || $heat);
 
         $now = time();
+        // Wartezeit neu beginnen, wenn die Beschattung länger nicht geprüft wurde (z. B. Handbetrieb, Nacht)
+        if (!empty($st['since']) && $now - (int) ($st['at'] ?? 0) > 300) {
+            $st['since'] = 0;
+        }
+        $st['at'] = $now;
         if ($want !== $active) {
             if (empty($st['since'])) {
                 $st['since'] = $now;
@@ -1087,20 +1232,23 @@ class Rollladen extends IPSModule
         $wo = !empty($s['weekendLike']) ? max(0, $this->ReadPropertyInteger('WeekendOffset')) * 60 : 0;
         [$openMode, $closeMode, $season] = $this->Modes();
 
+        $noon = $s['solarNoon'] ?? mktime(13, 0, 0);
+        // Wochenend-Versatz nur morgens (später öffnen), das Schließen am Abend bleibt unverändert (1.37)
+        $shift = $now < $noon ? $wo : 0;
+
         // Modus 0: wie Zentrale (Wochenplan + Helligkeit/Sonnenhöhe)
         if ($own) {
-            $centralDay = !empty($s['sensorDay']) && $this->PlanPhase($plan, $now - $wo);
+            $centralDay = !empty($s['sensorDay']) && $this->PlanPhase($plan, $now - $shift);
         } else {
             $centralDay = !empty($s['dayActive']);
-            if ($centralDay && $wo > 0) {
-                $centralDay = $this->PlanPhase($plan, $now - $wo);
+            if ($centralDay && $shift > 0) {
+                $centralDay = $this->PlanPhase($plan, $now - $shift);
             }
         }
 
         [$dayStart, $nightStart] = $this->PlanTimesToday($plan, $now);
         $rise = $s['sunrise'] ?? null;
         $set = $s['sunset'] ?? null;
-        $noon = $s['solarNoon'] ?? mktime(13, 0, 0);
 
         $openTime = null;
         switch ($openMode) {
@@ -1292,9 +1440,6 @@ class Rollladen extends IPSModule
         if ($open[0] !== null) {
             $open[0] += $wo;
         }
-        if ($close[0] !== null && $closeMode === 0) {
-            $close[0] += $wo;
-        }
         if (!empty($info['xmas'])) {
             $x = $this->XmasCloseAt($ts);
             if ($x !== null && ($close[0] === null || $close[0] < $x)) {
@@ -1314,7 +1459,8 @@ class Rollladen extends IPSModule
         if ($t === null) {
             return null;
         }
-        return (int) date('G', $t) < 6 ? $t + 86400 : $t;
+        // nach Mitternacht: Uhrzeit des Folgetags (über das Datum gerechnet, nicht + 86400 s)
+        return (int) date('G', $t) < 6 ? $this->TimeToday($this->ReadPropertyString('XmasCloseTime'), strtotime('+1 day', $ts)) : $t;
     }
 
     /** Liefert die Schließzeit, wenn der Rollladen jetzt wegen Weihnachtsbeleuchtung noch offen bleiben soll, sonst null. */
@@ -1338,6 +1484,13 @@ class Rollladen extends IPSModule
     // ------------------------------------------------------------------
 
     private function ManualMove(int $target, string $reason, string $source)
+    {
+        $this->Locked('ROL', function () use ($target, $reason, $source) {
+            $this->ManualMoveNow($target, $reason, $source);
+        });
+    }
+
+    private function ManualMoveNow(int $target, string $reason, string $source)
     {
         if ($this->GetValue('SperreSymcon')) {
             $this->SetStatusText('Bedienung über Symcon gesperrt');
@@ -1364,7 +1517,17 @@ class Rollladen extends IPSModule
         $minutes = $this->ReadPropertyInteger('ManualLock');
         $this->WriteAttributeInteger('ManualUntil', $minutes > 0 ? time() + $minutes * 60 : -1);
         $this->WriteAttributeInteger('ManualPhase', $this->ReadAttributeInteger('OwnPhase'));
+        $this->WriteAttributeInteger('ManualStart', time());
         $this->SetValue('Handbetrieb', true);
+    }
+
+    /** Handbetrieb vorzeitig beenden (z. B. Abwesenheit beginnt). */
+    private function EndManual(string $why)
+    {
+        $this->WriteAttributeInteger('ManualUntil', 0);
+        $this->SetValue('Handbetrieb', false);
+        $this->WriteAttributeInteger('LastTarget', -1);
+        $this->Log('Handbetrieb beendet', $why, 'Automatik', 'erreicht', 'Fahrten');
     }
 
     private function ManualActive(): bool
@@ -1425,6 +1588,9 @@ class Rollladen extends IPSModule
 
     private function Drive(int $target, string $reason, string $source, bool $internal = false)
     {
+        if ($reason === 'Feueralarm') {
+            $internal = true; // Feueralarm fährt auch bei „Bedienung über Symcon sperren“
+        }
         if (!$internal && $this->GetValue('SperreSymcon')) {
             $this->SendDebug('Fahrt', 'Bedienung über Symcon gesperrt, keine Fahrt auf ' . $target . ' % (' . $reason . ')', 0);
             $this->SetStatusText('Bedienung über Symcon gesperrt');
@@ -1461,11 +1627,15 @@ class Rollladen extends IPSModule
         $this->WriteAttributeInteger('CommandTime', time());
         $this->WriteAttributeInteger('CommandTarget', $target);
         $this->WriteAttributeInteger('CommandDuration', $duration);
+        $this->WriteAttributeInteger('MoveChecks', 0);
+        // eigene Fahrt merken: Rückmeldungen dieser Fahrt gelten nicht als Handbedienung, auch wenn sie spät kommen
+        $this->WriteAttributeString('LastCommand', json_encode(['t' => time(), 'from' => $from, 'to' => $target, 'dur' => $duration, 'src' => $source]));
         $err = $this->WriteLevel($levelID, $this->ToRaw($target));
         if ($err !== '') {
             $this->WriteAttributeInteger('CommandTarget', -1);
             $this->SetMotion($fromF, $from, 0.0, false);
             $this->ReportError('Befehl an Aktor fehlgeschlagen: ' . $err, $reason);
+            $this->RetryLater();
             return;
         }
         if (!$this->VarOk($this->ReadPropertyInteger('ActivityVariable'))) {
@@ -1474,12 +1644,63 @@ class Rollladen extends IPSModule
         $this->SetTimerInterval('MoveCheck', ($duration + 10) * 1000);
         $this->SetStatusText($reason);
 
-        $kind = in_array($reason, ['Alarm ausgelöst', 'Sturm', 'Aussperrschutz'], true) ? 'Sicherheit' : 'Fahrten';
+        $kind = in_array($reason, ['Feueralarm', 'Einbruchalarm: alle hoch', 'Einbruchalarm: alle schließen', 'Sturm', 'Aussperrschutz'], true) ? 'Sicherheit' : 'Fahrten';
         $this->Log('fährt auf ' . $target . ' %', $reason, $source, 'gesendet', $kind);
         $this->NotifyChange();
     }
 
+    /**
+     * Automatikfahrt fehlgeschlagen: beim nächsten Minutentakt erneut versuchen, höchstens 3 Mal pro Ziel (1.37).
+     * Handbedienung wird nicht wiederholt.
+     */
+    private function RetryLater()
+    {
+        $lc = json_decode($this->ReadAttributeString('LastCommand'), true);
+        if (!is_array($lc) || !in_array($lc['src'] ?? '', ['Automatik', 'Fenster'], true)) {
+            return;
+        }
+        $to = (int) $lc['to'];
+        if ($this->ReadAttributeInteger('RetryTarget') !== $to) {
+            $this->WriteAttributeInteger('RetryTarget', $to);
+            $this->WriteAttributeInteger('Retries', 0);
+        }
+        $n = $this->ReadAttributeInteger('Retries');
+        if ($n >= 3) {
+            $this->Log('Keine weiteren Versuche', 'Ziel ' . $to . ' % nach 3 Wiederholungen nicht erreicht', 'Überwachung', 'Fehler', 'Fehler');
+            return;
+        }
+        $this->WriteAttributeInteger('Retries', $n + 1);
+        $this->WriteAttributeInteger('LastTarget', -1); // nächste Auswertung (spätestens in 1 min) fährt erneut
+        $this->Log('Neuer Versuch ' . ($n + 1) . '/3 in 1 min', 'Ziel ' . $to . ' %', 'Überwachung', 'Warnung', 'Fehler');
+    }
+
+    /** Liegt die Position im Bereich einer eigenen Fahrt, die noch nicht lange zurückliegt? Dann ist es keine Handbedienung. */
+    private function OwnMoveRecent(?int $pos): bool
+    {
+        $lc = json_decode($this->ReadAttributeString('LastCommand'), true);
+        if (!is_array($lc) || !isset($lc['t'], $lc['to'], $lc['from'])) {
+            return false;
+        }
+        // großzügiges Fenster: doppelte Richtwert-Fahrzeit + 60 s (Fahrzeit evtl. zu kurz eingestellt, CCU meldet spät)
+        if (time() > (int) $lc['t'] + 2 * (int) ($lc['dur'] ?? 0) + 60) {
+            return false;
+        }
+        if ($pos === null) {
+            return true;
+        }
+        $lo = min((int) $lc['from'], (int) $lc['to']) - 3;
+        $hi = max((int) $lc['from'], (int) $lc['to']) + 3;
+        return $pos >= $lo && $pos <= $hi;
+    }
+
     private function StopMotor(string $source)
+    {
+        $this->Locked('ROL', function () use ($source) {
+            $this->StopMotorNow($source);
+        });
+    }
+
+    private function StopMotorNow(string $source)
     {
         $this->ClearPending();
         // Anzeige sofort an der geschätzten Stelle anhalten, die CCU meldet die echte Position danach
@@ -1523,7 +1744,7 @@ class Rollladen extends IPSModule
         $this->NotifyChange();
     }
 
-    private function OnPositionFeedback()
+    private function OnPositionFeedback(bool $changed = true)
     {
         $pos = $this->CurrentPosition();
         if ($pos === null) {
@@ -1547,10 +1768,12 @@ class Rollladen extends IPSModule
             }
             $this->SetTimerInterval('MoveCheck', 0);
             $this->WriteAttributeInteger('CommandTarget', -1);
+            $this->WriteAttributeInteger('Retries', 0);
             if ($this->ReadAttributeBoolean('Error')) {
                 $this->WriteAttributeBoolean('Error', false);
             }
-        } elseif ($target < 0 && $since > $window && abs($pos - $old) >= 3 && $this->ReadPropertyBoolean('ManualDetect')) {
+        } elseif ($changed && $target < 0 && $since > $window && abs($pos - $old) >= 3 && $this->ReadPropertyBoolean('ManualDetect')
+            && !$this->OwnMoveRecent($pos)) {
             // Bewegung ohne Befehl des Moduls: Hand am Taster
             if ($this->LocalLockRevert()) {
                 $this->NotifyChange();
@@ -1790,6 +2013,9 @@ class Rollladen extends IPSModule
         $m = $this->Motion();
         $running = $this->MotionRunning($m);
         if (in_array($a, [1, 2], true)) {
+            if (!$running && $this->OwnMoveRecent(null)) {
+                return; // eigene Fahrt läuft länger als der Richtwert: weder Tastersperre noch Schätzung
+            }
             if (!$running && $this->LocalLockRevert()) {
                 return;
             }
@@ -2057,7 +2283,7 @@ class Rollladen extends IPSModule
     private function Log(string $action, string $reason, string $source, string $result, string $kind)
     {
         if ($this->ControllerOk()) {
-            ROLZ_AddLog($this->ReadPropertyInteger('ControllerID'), IPS_GetName($this->InstanceID), $action, $reason, $source, $result, $kind);
+            ROLZ_AddShutterLog($this->ReadPropertyInteger('ControllerID'), $this->InstanceID, $action, $reason, $source, $result, $kind);
         }
     }
 
@@ -2125,7 +2351,8 @@ class Rollladen extends IPSModule
             if ($this->ControllerOk()) {
                 $name = IPS_GetName($this->InstanceID);
                 foreach (json_decode(ROLZ_GetLog($this->ReadPropertyInteger('ControllerID')), true) ?: [] as $e) {
-                    if ($e['name'] === $name) {
+                    $eid = (int) ($e['id'] ?? 0);
+                    if ($eid === $this->InstanceID || ($eid === 0 && $e['name'] === $name)) {
                         $data['log'][] = ['t' => date('d.m. H:i', (int) $e['t']), 'action' => $e['action'], 'reason' => $e['reason']];
                         if (count($data['log']) >= 10) {
                             break;

@@ -634,13 +634,31 @@
                 },
                 {
                     "type": "CheckBox",
+                    "name": "FrostProtect",
+                    "caption": "Frostschutz (bei Frost nicht ganz schließen, unten festgefroren nicht hochfahren)"
+                },
+                {
+                    "type": "NumberSpinner",
+                    "name": "FrostPosition",
+                    "caption": "Frost-Position statt ganz zu",
+                    "suffix": " %",
+                    "minimum": 0,
+                    "maximum": 30
+                },
+                {
+                    "type": "CheckBox",
+                    "name": "AlarmFollow",
+                    "caption": "Bei Feuer- und Einbruchalarm mitfahren"
+                },
+                {
+                    "type": "CheckBox",
                     "name": "SummerVent",
                     "caption": "Am Sommerlüften teilnehmen (nachts Lüftungsposition)"
                 },
                 {
                     "type": "NumberSpinner",
                     "name": "StaggerOrder",
-                    "caption": "Reihenfolge beim gestaffelten Fahren",
+                    "caption": "Reihenfolge beim gestaffelten Fahren (1 = automatisch nach Liste)",
                     "minimum": 1,
                     "maximum": 99
                 },
