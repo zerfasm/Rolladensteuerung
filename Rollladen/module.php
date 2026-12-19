@@ -134,6 +134,8 @@ class Rollladen extends IPSModule
         $this->RegisterAttributeBoolean('WindowFail', false);
         $this->RegisterAttributeBoolean('WindowBatLow', false);
         $this->RegisterAttributeBoolean('FireUnlocked', false);
+        // ab 1.39: Grund, aus dem das Modul den Rollladen zuletzt ganz geschlossen hat
+        $this->RegisterAttributeString('ClosedFor', '');
 
         $this->RegisterTimer('MoveCheck', 0, 'ROL_MoveCheck($_IPS[\'TARGET\']);');
         $this->RegisterTimer('Pending', 0, 'ROL_RunPending($_IPS[\'TARGET\']);');
@@ -1023,7 +1025,9 @@ class Rollladen extends IPSModule
             return [$t, $r, $safe];
         }
         $pos = $this->CurrentPosition();
-        if ($pos !== null && $pos <= 2 && $t > $pos + 1) {
+        // Ausnahme (1.39): hat das Modul ihn wegen Abwesenheit/Alarm selbst ganz geschlossen, fährt er nach der Rückkehr wieder hoch
+        $byAbsence = in_array($this->ReadAttributeString('ClosedFor'), ['Abwesenheit', 'Alarmanlage scharf', 'Einbruchalarm: alle schließen'], true);
+        if ($pos !== null && $pos <= 2 && $t > $pos + 1 && !$byAbsence) {
             return [null, 'Frostschutz: bleibt unten (könnte festgefroren sein)', false];
         }
         $fp = max(0, min(100, $this->ReadPropertyInteger('FrostPosition')));
@@ -1686,6 +1690,8 @@ class Rollladen extends IPSModule
         $this->SetTimerInterval('MoveCheck', ($duration + 10) * 1000);
         $this->SetStatusText($reason);
 
+        // merken, warum das Modul ganz geschlossen hat (Frostschutz-Ausnahme nach Abwesenheit, 1.39)
+        $this->WriteAttributeString('ClosedFor', $target <= 2 ? $reason : '');
         $kind = in_array($reason, ['Feueralarm', 'Einbruchalarm: alle hoch', 'Einbruchalarm: alle schließen', 'Sturm', 'Aussperrschutz'], true) ? 'Sicherheit' : 'Fahrten';
         $this->Log('fährt auf ' . $target . ' %', $reason, $source, 'gesendet', $kind);
         $this->NotifyChange();
@@ -1828,6 +1834,7 @@ class Rollladen extends IPSModule
                 return;
             }
             $this->StartManual();
+            $this->WriteAttributeString('ClosedFor', '');
             $this->WriteAttributeInteger('LastTarget', $pos);
             $this->Log('auf ' . $pos . ' % gefahren', 'Hand am Taster', 'Wandtaster', 'erreicht', 'Fahrten');
             $this->SetStatusText('Taster, ' . $this->ManualText());
