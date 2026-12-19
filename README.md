@@ -1,4 +1,4 @@
-# Rollladensteuerung für IP-Symcon (Version 1.37)
+# Rollladensteuerung für IP-Symcon (Version 1.38)
 
 Autor: Zerfasm
 
@@ -51,6 +51,14 @@ Neu in 1.15: Das Bedienfeld rechts zeigt die gewählte Form des Rollladens (Fens
 Neu in 1.16: Fahrzeiten-Lesen für HomeMatic IP verbessert: sucht alle Kanäle des Aktors ab und versteht auch das HmIP-Format Einheit/Wert (*_UNIT / *_VALUE). Wird nichts gefunden, nennt die Meldung die vorhandenen Zeitparameter; alle Werte stehen zusätzlich im Debug-Fenster.
 
 Neu in 1.18: Rollladenpanzer in Mikes gewohnter Optik: weißer Grund mit grauen Lamellen (rgba(130,130,130,0.8), Raster 3 × 5 px).
+
+Neu in 1.38 (Sicherheit):
+- **Aussperrschutz ohne Lücke:** Jede Automatik- und Zentralfahrt prüft direkt vor dem Senden noch einmal das Fenster. Geht eine Tür während der Wartezeit beim gestaffelten Fahren oder bei „Alle ab“ auf, fährt der Rollladen nicht zu. Geht sie während einer Abwärtsfahrt auf, fährt er sofort zurück (bei „Lüften“ auf die Lüftungsposition, bei „Ganz öffnen“ auf 100 %).
+- **Ausfall des Fensterkontakts:** Pro Rollladen unter „Fenster und Tür“ optional die Erreichbarkeit (UNREACH aus Kanal 0) und „Batterie schwach“ (LOW_BAT bzw. LOWBAT) wählen. Ist der Kontakt nicht erreichbar oder seine Variable gelöscht, fährt der Rollladen vorsichtshalber nicht zu (abschaltbar: „Bei Ausfall des Kontakts nicht zufahren“). Ausfall, Wiederkehr und schwache Batterie stehen im Protokoll und kommen als Benachrichtigung.
+- **Feueralarm hebt die Tastersperre auf:** Ist „Bedienung am Rollladen sperren“ an, wird sie bei Feueralarm aufgehoben, damit der Wandtaster wieder geht. Nach dem Alarm wird sie wieder eingeschaltet, außer du hast sie in der Zwischenzeit selbst umgeschaltet.
+- **Sensor-Wächter (Zentrale, Schalter „Sensor-Wächter“, Standard an):** prüft Wind, Außentemperatur und Helligkeit. Ausgefallen, wenn so lange kein neuer Wert kommt (Standard 60 min, nach einem Neustart wird erst so lange gewartet), die Variable fehlt oder die optionale Erreichbarkeit „nicht erreichbar“ meldet. Folgen: Temperatur fehlt → kein Hitzeschutz, Frostschutz von November bis März vorsichtshalber an. Helligkeit fehlt → Tag/Nacht ersatzweise nach Sonnenhöhe, keine Beschattung nach Helligkeit. Wind fehlt → nur Meldung. Ausfall und Wiederkehr im Protokoll, als Benachrichtigung und als Warnung in der Übersicht.
+- **Meldung bei endgültigem Fehler:** Erreicht eine Automatikfahrt ihr Ziel auch nach 3 Versuchen nicht, kommt eine Benachrichtigung.
+- **Benachrichtigung über Push, Telegram oder beides** (Zentrale › Funk, Protokoll und Meldungen › „Benachrichtigung über“). Für Telegram Bot-Token (von @BotFather) und Chat-ID eintragen, mehrere Chat-IDs mit Komma. Knopf „Testnachricht senden“. Neue Auswahl „Sensorausfall“ bei den Meldungsarten.
 
 Neu in 1.37 (Prüfung und Verbesserungen):
 - **Fehlgeschlagene Automatikfahrten** (Befehl abgelehnt oder Position nicht erreicht) werden nach 1 Minute wiederholt, höchstens 3 Mal pro Ziel. Handbedienung wird nicht wiederholt.
@@ -149,7 +157,7 @@ Voraussetzung: IP-Symcon ab 7.1 (Kachel-Visualisierung mit HTML-SDK), getestet f
    - **Anwesenheit und Alarmanlage:** frei wählbare Variablen (Bool oder Zahl, Wert > 0 = aktiv, invertierbar).
    - **Sturm:** DWD-Warnvariable mit Schwelle (z. B. Warnstufe ≥ 2) und optional Windmesser in km/h.
    - **Feiertage, Ferien:** Bundesland (Standard Rheinland-Pfalz), zusätzliche freie Tage, Schulferien online, eigene Ferienliste.
-   - **Funk, Protokoll, Meldungen:** Staffelung in Sekunden, Duty-Cycle-Variable der CCU, Protokollgröße, Visualisierung für Push-Meldungen.
+   - **Funk, Protokoll, Meldungen:** Staffelung in Sekunden, Duty-Cycle-Variable der CCU, Protokollgröße, Benachrichtigung über Push, Telegram oder beides (mit Testknopf).
 3. Unter der Zentrale entstehen zwei **Wochenpläne** (Normal, Feiertag). Doppelklick öffnet den Wochenplan-Editor.
    - Phase **Tag** = Zeitfenster, in dem hochgefahren werden darf.
    - Phase **Nacht** = Rollläden schließen (spätestens).

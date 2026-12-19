@@ -13,6 +13,9 @@ require_once __DIR__ . '/../libs/RollladenHelper.php';
  */
 class RollladenZentrale extends IPSModule
 {
+    /** Helligkeitssensor im aktuellen Durchlauf ausgefallen (Sensor-Wächter) */
+    private $luxFailed = false;
+
     use RollladenHelper;
 
     private const STATES = [
@@ -102,6 +105,18 @@ class RollladenZentrale extends IPSModule
         $this->RegisterPropertyBoolean('NotifyAlarm', true);
         $this->RegisterPropertyBoolean('NotifyLockout', true);
         $this->RegisterPropertyBoolean('NotifyError', true);
+        // ab 1.38: Meldeweg (0 Push, 1 Telegram, 2 Push und Telegram) und Sensor-Wächter
+        $this->RegisterPropertyInteger('NotifyChannel', 0);
+        $this->RegisterPropertyString('TelegramToken', '');
+        $this->RegisterPropertyString('TelegramChatID', '');
+        $this->RegisterPropertyBoolean('NotifySensor', true);
+        $this->RegisterPropertyInteger('SensorMaxAge', 60);
+        $this->RegisterPropertyInteger('WindUnreachVariable', 0);
+        $this->RegisterPropertyInteger('TemperatureUnreachVariable', 0);
+        $this->RegisterPropertyInteger('BrightnessUnreachVariable', 0);
+        $this->RegisterAttributeString('SensorFails', '{}');
+        $this->RegisterAttributeBoolean('SensorWatchInit', false);
+        $this->RegisterAttributeInteger('StartedAt', 0);
 
         // Laufzeitdaten
         $this->RegisterAttributeString('State', '{}');
@@ -155,6 +170,11 @@ class RollladenZentrale extends IPSModule
             $this->SetValue('Frostschutz', $this->ReadPropertyBoolean('FrostEnabled'));
             $this->WriteAttributeBoolean('FrostMigrated', true);
         }
+        $this->RegisterVariableBoolean('Sensorwaechter', 'Sensor-Wächter', 'ROL.Switch', 96);
+        if (!$this->ReadAttributeBoolean('SensorWatchInit')) {
+            $this->SetValue('Sensorwaechter', true); // 1.38: Standard an
+            $this->WriteAttributeBoolean('SensorWatchInit', true);
+        }
         $this->UnregisterVariable('HomeofficeHeute'); // Homeoffice entfernt (1.34)
         $this->RegisterVariableBoolean('FeiertagManuell', 'Heute Feiertag (manuell)', 'ROL.Switch', 100);
         $this->RegisterVariableBoolean('FerienManuell', 'Ferien (manuell)', 'ROL.Switch', 110);
@@ -175,7 +195,7 @@ class RollladenZentrale extends IPSModule
         }
 
         foreach (['Automatik', 'Zentral', 'Beschattung', 'AlarmAlleHoch', 'AbwesenheitSchliessen', 'Sturmschutz',
-            'Sommerlueften', 'Urlaubsmodus', 'Weihnachtsbeleuchtung', 'Frostschutz', 'FeiertagManuell', 'FerienManuell'] as $ident) {
+            'Sommerlueften', 'Urlaubsmodus', 'Weihnachtsbeleuchtung', 'Frostschutz', 'Sensorwaechter', 'FeiertagManuell', 'FerienManuell'] as $ident) {
             $this->EnableAction($ident);
         }
 
@@ -207,6 +227,10 @@ class RollladenZentrale extends IPSModule
         if ($this->ReadPropertyInteger('XmasMode') !== 1) {
             $this->WriteAttributeInteger('XmasAutoLast', -1);
         }
+        // Startzeit merken: Sensor-Wächter wartet nach dem Start, bis Sensoren wieder senden konnten
+        if ($this->ReadAttributeInteger('StartedAt') === 0) {
+            $this->WriteAttributeInteger('StartedAt', time());
+        }
         $this->EnsurePlans();
         $this->SetupWebVisu();
         $this->SetTimerInterval('Update', 60 * 1000);
@@ -216,6 +240,7 @@ class RollladenZentrale extends IPSModule
     public function MessageSink($TimeStamp, $SenderID, $Message, $Data)
     {
         if ($Message === IPS_KERNELSTARTED) {
+            $this->WriteAttributeInteger('StartedAt', time());
             $this->ApplyChanges();
             return;
         }
@@ -241,6 +266,7 @@ class RollladenZentrale extends IPSModule
             case 'Urlaubsmodus':
             case 'Weihnachtsbeleuchtung':
             case 'Frostschutz':
+            case 'Sensorwaechter':
             case 'FeiertagManuell':
             case 'FerienManuell':
                 $this->SetValue($Ident, (bool) $Value);
@@ -250,7 +276,7 @@ class RollladenZentrale extends IPSModule
             case 'VisuToggle':
                 $ident = (string) $Value;
                 $allowed = ['Automatik', 'Beschattung', 'AlarmAlleHoch', 'AbwesenheitSchliessen', 'Sturmschutz',
-                    'Sommerlueften', 'Urlaubsmodus', 'Weihnachtsbeleuchtung', 'Frostschutz', 'FeiertagManuell', 'FerienManuell'];
+                    'Sommerlueften', 'Urlaubsmodus', 'Weihnachtsbeleuchtung', 'Frostschutz', 'Sensorwaechter', 'FeiertagManuell', 'FerienManuell'];
                 if (in_array($ident, $allowed, true)) {
                     $this->RequestAction($ident, !$this->GetValue($ident));
                 }
@@ -412,25 +438,155 @@ class RollladenZentrale extends IPSModule
     /** Push-Nachricht. Art: storm, alarm, lockout, error. */
     public function Notify(string $Kind, string $Title, string $Text)
     {
-        $map = ['storm' => 'NotifyStorm', 'alarm' => 'NotifyAlarm', 'fire' => 'NotifyAlarm', 'lockout' => 'NotifyLockout', 'error' => 'NotifyError'];
+        $map = ['storm' => 'NotifyStorm', 'alarm' => 'NotifyAlarm', 'fire' => 'NotifyAlarm', 'lockout' => 'NotifyLockout', 'error' => 'NotifyError', 'sensor' => 'NotifySensor'];
         if (!isset($map[$Kind]) || !$this->ReadPropertyBoolean($map[$Kind])) {
             return;
         }
+        $this->SendNotification($Title, $Text);
+    }
+
+    /** Testnachricht über den gewählten Meldeweg (Knopf im Formular). */
+    public function TestNotify(): string
+    {
+        $r = $this->SendNotification('Rollladensteuerung', 'Testnachricht: Benachrichtigung funktioniert.');
+        return $r === '' ? 'Testnachricht gesendet.' : 'Fehler: ' . $r;
+    }
+
+    /** Sendet über Push, Telegram oder beides. Liefert '' oder Fehlertext. */
+    private function SendNotification(string $Title, string $Text): string
+    {
+        $channel = $this->ReadPropertyInteger('NotifyChannel');
+        $errors = [];
+        if ($channel === 0 || $channel === 2) {
+            $e = $this->SendPush($Title, $Text);
+            if ($e !== '') {
+                $errors[] = 'Push: ' . $e;
+            }
+        }
+        if ($channel === 1 || $channel === 2) {
+            $e = $this->SendTelegram($Title, $Text);
+            if ($e !== '') {
+                $errors[] = 'Telegram: ' . $e;
+            }
+        }
+        if ($errors) {
+            $msg = implode('; ', $errors);
+            $this->SendDebug('Benachrichtigung', $msg, 0);
+            $this->WriteLog(0, 'Zentrale', 'Benachrichtigung fehlgeschlagen', $msg, 'Zentrale', 'Fehler', 'Fehler');
+            return $msg;
+        }
+        return '';
+    }
+
+    /** Telegram-Bot: Nachricht an eine oder mehrere Chat-IDs (durch Komma getrennt). */
+    private function SendTelegram(string $Title, string $Text): string
+    {
+        $token = trim($this->ReadPropertyString('TelegramToken'));
+        $chats = preg_split('/[\s,;]+/', trim($this->ReadPropertyString('TelegramChatID')), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+        if ($token === '' || !$chats) {
+            return 'Bot-Token oder Chat-ID fehlt';
+        }
+        if (!preg_match('/^\d+:[A-Za-z0-9_-]{20,}$/', $token)) {
+            return 'Bot-Token hat ein ungültiges Format';
+        }
+        $errors = [];
+        foreach ($chats as $chat) {
+            if (!preg_match('/^-?\d+$/', $chat) && !preg_match('/^@[A-Za-z0-9_]{5,}$/', $chat)) {
+                $errors[] = 'ungültige Chat-ID ' . $chat;
+                continue;
+            }
+            $body = http_build_query(['chat_id' => $chat, 'text' => $Title . "\n" . $Text, 'disable_web_page_preview' => 'true']);
+            $ctx = stream_context_create(['http' => [
+                'method' => 'POST', 'header' => "Content-Type: application/x-www-form-urlencoded\r\n",
+                'content' => $body, 'timeout' => 5, 'ignore_errors' => true
+            ]]);
+            // Token steht nur in der Adresse, wird nie protokolliert
+            $resp = @file_get_contents('https://api.telegram.org/bot' . $token . '/sendMessage', false, $ctx);
+            $j = is_string($resp) ? json_decode($resp, true) : null;
+            if (!is_array($j)) {
+                $errors[] = 'keine Verbindung zu api.telegram.org';
+            } elseif (empty($j['ok'])) {
+                $errors[] = 'Chat ' . $chat . ': ' . ($j['description'] ?? 'abgelehnt');
+            }
+        }
+        return implode('; ', $errors);
+    }
+
+    /** Push über die Visualisierung (Kachel-Visu oder WebFront). */
+    private function SendPush(string $Title, string $Text): string
+    {
         $id = $this->ReadPropertyInteger('NotifyInstance');
         if ($id <= 1 || !@IPS_InstanceExists($id)) {
-            return;
+            return 'keine Visualisierung gewählt';
         }
         try {
             if (function_exists('VISU_PostNotification')) {
                 @VISU_PostNotification($id, $Title, $Text, 'Warning', $this->InstanceID);
-                return;
+                return '';
             }
             if (function_exists('WFC_PushNotification')) {
                 @WFC_PushNotification($id, $Title, $Text, '', 0);
+                return '';
             }
+            return 'keine Push-Funktion verfügbar';
         } catch (Throwable $e) {
-            $this->SendDebug('Notify', $e->getMessage(), 0);
+            return $e->getMessage();
         }
+    }
+
+    /**
+     * Sensor-Wächter (1.38): Wind, Temperatur und Helligkeit. Ausgefallen, wenn die Variable fehlt, die
+     * Erreichbarkeit „nicht erreichbar“ meldet oder seit der eingestellten Zeit kein neuer Wert kam.
+     * @return array Schlüssel wind/temp/lux => Grund, nur für ausgefallene Sensoren
+     */
+    private function CheckSensors(int $now): array
+    {
+        $old = json_decode($this->ReadAttributeString('SensorFails'), true) ?: [];
+        if (!$this->GetValue('Sensorwaechter')) {
+            if ($old) {
+                $this->WriteAttributeString('SensorFails', '{}');
+            }
+            return [];
+        }
+        $sensors = [
+            'wind' => ['Windsensor', 'WindVariable', 'WindUnreachVariable'],
+            'temp' => ['Temperatursensor', 'TemperatureVariable', 'TemperatureUnreachVariable'],
+            'lux'  => ['Helligkeitssensor', 'BrightnessVariable', 'BrightnessUnreachVariable']
+        ];
+        $maxAge = max(0, $this->ReadPropertyInteger('SensorMaxAge')) * 60;
+        $started = $this->ReadAttributeInteger('StartedAt');
+        $fails = [];
+        foreach ($sensors as $key => [$label, $prop, $unreachProp]) {
+            $id = $this->ReadPropertyInteger($prop);
+            if ($id <= 1) {
+                continue; // nicht eingerichtet
+            }
+            if (!$this->VarOk($id)) {
+                $fails[$key] = 'Variable fehlt';
+                continue;
+            }
+            if ($this->ReadFlag($this->ReadPropertyInteger($unreachProp)) === true) {
+                $fails[$key] = 'nicht erreichbar';
+                continue;
+            }
+            $updated = max((int) IPS_GetVariable($id)['VariableUpdated'], $started);
+            if ($maxAge > 0 && $now - $updated > $maxAge) {
+                $fails[$key] = 'seit ' . round(($now - $updated) / 60) . ' min kein neuer Wert';
+            }
+        }
+        foreach ($sensors as $key => [$label]) {
+            if (isset($fails[$key]) && !isset($old[$key])) {
+                $effect = ['wind' => 'Sturmschutz über Wind wirkt nicht', 'temp' => 'Hitzeschutz aus, Frostschutz Nov–März vorsichtshalber an',
+                    'lux' => 'Tag/Nacht ersatzweise nach Sonnenhöhe, keine Beschattung nach Helligkeit'][$key];
+                $this->AddLog('Zentrale', $label . ' ausgefallen', $fails[$key] . '; ' . $effect, 'Sensor-Wächter', 'Fehler', 'Fehler');
+                $this->Notify('sensor', $label . ' ausgefallen', $label . ': ' . $fails[$key] . '. ' . $effect . '.');
+            } elseif (!isset($fails[$key]) && isset($old[$key])) {
+                $this->AddLog('Zentrale', $label . ' wieder in Ordnung', 'Werte kommen wieder', 'Sensor-Wächter', 'erreicht', 'Fehler');
+                $this->Notify('sensor', $label . ' wieder in Ordnung', $label . ' liefert wieder Werte.');
+            }
+        }
+        $this->WriteAttrString('SensorFails', json_encode((object) $fails));
+        return $fails;
     }
 
     /** Wird von einem Rollladen aufgerufen, wenn sich seine Anzeige geändert hat. */
@@ -846,6 +1002,15 @@ class RollladenZentrale extends IPSModule
         // Sensoren
         $brightness = $this->ReadNumber($this->ReadPropertyInteger('BrightnessVariable'));
         $temperature = $this->ReadNumber($this->ReadPropertyInteger('TemperatureVariable'));
+        // 1.38: Sensor-Wächter. Ausgefallene Werte nicht verwenden.
+        $fails = $this->CheckSensors($now);
+        if (isset($fails['lux'])) {
+            $brightness = null;
+            $this->luxFailed = true;
+        }
+        if (isset($fails['temp'])) {
+            $temperature = null;
+        }
 
         // Kalender und Plan
         $holidayName = $this->HolidayName($now);
@@ -920,6 +1085,7 @@ class RollladenZentrale extends IPSModule
             'auto'          => (bool) $this->GetValue('Automatik'),
             'alarm'         => $alarm,
             'fire'          => $fire,
+            'fireRaw'       => $fireRaw === true,
             'burglar'       => $burglar,
             'closeSince'    => $closeSince,
             'armed'         => $closeEnabled && $armed === true,
@@ -927,8 +1093,12 @@ class RollladenZentrale extends IPSModule
             'storm'         => $storm && $this->GetValue('Sturmschutz'),
             'stormRaw'      => $storm,
             // Temperatur mit Hysterese: Hitze aus erst unter Grenze − Hysterese, Frost aus erst über Grenze + Hysterese
-            'frost'         => (bool) $this->GetValue('Frostschutz') && $temperature !== null
-                && $temperature <= $this->ReadPropertyFloat('FrostThreshold') + (!empty($old['frost']) ? $this->ReadPropertyFloat('TempHysteresis') : 0),
+            // Temperatur ausgefallen: von November bis März vorsichtshalber Frost annehmen (1.38)
+            'frost'         => (bool) $this->GetValue('Frostschutz') && ($temperature !== null
+                ? $temperature <= $this->ReadPropertyFloat('FrostThreshold') + (!empty($old['frost']) ? $this->ReadPropertyFloat('TempHysteresis') : 0)
+                : (isset($fails['temp']) && in_array((int) date('n', $now), [11, 12, 1, 2, 3], true))),
+            'sensorFail'    => array_keys($fails),
+            'luxFail'       => isset($fails['lux']),
             'heat'          => $temperature !== null
                 && $temperature >= $this->ReadPropertyFloat('HeatThreshold') - (!empty($old['heat']) ? $this->ReadPropertyFloat('TempHysteresis') : 0),
             'shadeEnabled'  => (bool) $this->GetValue('Beschattung'),
@@ -987,13 +1157,16 @@ class RollladenZentrale extends IPSModule
         if ($dutyHigh) {
             $statusParts[] = 'Duty Cycle hoch';
         }
+        if ($fails) {
+            $statusParts[] = 'Sensor gestört';
+        }
         if ($state['xmas']) {
             $statusParts[] = 'Weihnachtsbeleuchtung';
         }
         $this->SetValueIfChanged('Status', implode(' · ', $statusParts));
 
         // Rollläden anstoßen: jede Minute oder bei relevanter Änderung
-        $key = json_encode([$state['auto'], $fire, $burglar, $state['armed'], $state['absent'], $state['storm'], $state['frost'], $dayActive, $dayNormal, $plan, $state['summerVent'], $state['shadeEnabled'], $dutyHigh, $state['xmas']]);
+        $key = json_encode([$state['auto'], $fire, $state['fireRaw'], $state['luxFail'], $burglar, $state['armed'], $state['absent'], $state['storm'], $state['frost'], $dayActive, $dayNormal, $plan, $state['summerVent'], $state['shadeEnabled'], $dutyHigh, $state['xmas']]);
         if ($fromTimer || $key !== $this->ReadAttributeString('LastBroadcast')) {
             $this->WriteAttrString('LastBroadcast', $key);
             foreach ($this->GetShutters() as $id) {
@@ -1036,6 +1209,9 @@ class RollladenZentrale extends IPSModule
             case 1:
                 if ($brightness !== null) {
                     $sensor = $brightness >= ($wasDay ? $this->ReadPropertyFloat('NightLux') : $this->ReadPropertyFloat('DayLux'));
+                } elseif ($this->luxFailed && $elevation !== null) {
+                    // Helligkeitssensor ausgefallen: ersatzweise nach Sonnenhöhe (1.38)
+                    $sensor = $elevation >= ($wasDay ? $this->ReadPropertyFloat('NightElevation') : $this->ReadPropertyFloat('DayElevation'));
                 }
                 break;
             case 2:
@@ -1471,7 +1647,7 @@ class RollladenZentrale extends IPSModule
         $toggles = [];
         foreach (['Automatik' => 'Automatik', 'Beschattung' => 'Beschattung', 'AlarmAlleHoch' => 'Bei Alarm alle hoch',
             'AbwesenheitSchliessen' => 'Abwesenheit schließen', 'Sturmschutz' => 'Sturmschutz', 'Sommerlueften' => 'Sommerlüften',
-            'Urlaubsmodus' => 'Urlaubsmodus', 'Weihnachtsbeleuchtung' => 'Weihnachtsbeleuchtung', 'Frostschutz' => 'Frostschutz'] as $ident => $label) {
+            'Urlaubsmodus' => 'Urlaubsmodus', 'Weihnachtsbeleuchtung' => 'Weihnachtsbeleuchtung', 'Frostschutz' => 'Frostschutz', 'Sensorwaechter' => 'Sensor-Wächter'] as $ident => $label) {
             $toggles[] = ['key' => $ident, 'label' => $label, 'on' => (bool) $this->GetValue($ident)];
         }
         $chips = [];
@@ -1507,6 +1683,9 @@ class RollladenZentrale extends IPSModule
         }
         if (!empty($state['dutyHigh'])) {
             $warn[] = 'Duty Cycle hoch';
+        }
+        foreach ($state['sensorFail'] ?? [] as $k) {
+            $warn[] = ['wind' => 'Windsensor gestört', 'temp' => 'Temperatursensor gestört', 'lux' => 'Helligkeitssensor gestört'][$k] ?? 'Sensor gestört';
         }
         return ['chips' => $chips, 'warnings' => $warn, 'toggles' => $toggles];
     }

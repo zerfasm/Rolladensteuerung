@@ -251,6 +251,21 @@
                     ]
                 },
                 {
+                    "type": "SelectVariable",
+                    "name": "WindowUnreachVariable",
+                    "caption": "Erreichbarkeit des Kontakts (optional: UNREACH aus Kanal 0)"
+                },
+                {
+                    "type": "SelectVariable",
+                    "name": "WindowBatteryVariable",
+                    "caption": "Batterie schwach (optional: LOW_BAT bzw. LOWBAT)"
+                },
+                {
+                    "type": "CheckBox",
+                    "name": "WindowFailSafe",
+                    "caption": "Bei Ausfall des Kontakts nicht zufahren (wie bei offener Tür)"
+                },
+                {
                     "type": "Select",
                     "name": "WindowOpenAction",
                     "caption": "Bei Fenster offen",

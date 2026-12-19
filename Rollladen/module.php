@@ -90,6 +90,10 @@ class Rollladen extends IPSModule
         $this->RegisterPropertyBoolean('FrostProtect', true);
         $this->RegisterPropertyInteger('FrostPosition', 5);
         $this->RegisterPropertyBoolean('AlarmFollow', true);
+        // ab 1.38: Ausfall des Fensterkontakts
+        $this->RegisterPropertyInteger('WindowUnreachVariable', 0);
+        $this->RegisterPropertyInteger('WindowBatteryVariable', 0);
+        $this->RegisterPropertyBoolean('WindowFailSafe', true);
 
         // Laufzeit
         $this->RegisterAttributeInteger('LastTarget', -1);
@@ -126,6 +130,10 @@ class Rollladen extends IPSModule
         $this->RegisterAttributeInteger('RetryTarget', -1);
         $this->RegisterAttributeInteger('ManualStart', 0);
         $this->RegisterAttributeInteger('MoveChecks', 0);
+        // ab 1.38
+        $this->RegisterAttributeBoolean('WindowFail', false);
+        $this->RegisterAttributeBoolean('WindowBatLow', false);
+        $this->RegisterAttributeBoolean('FireUnlocked', false);
 
         $this->RegisterTimer('MoveCheck', 0, 'ROL_MoveCheck($_IPS[\'TARGET\']);');
         $this->RegisterTimer('Pending', 0, 'ROL_RunPending($_IPS[\'TARGET\']);');
@@ -173,7 +181,7 @@ class Rollladen extends IPSModule
             }
         }
         $this->RegisterMessage(0, IPS_KERNELSTARTED);
-        foreach (['LevelVariable', 'StatusVariable', 'ActivityVariable', 'WindowVariable', 'UnreachVariable'] as $prop) {
+        foreach (['LevelVariable', 'StatusVariable', 'ActivityVariable', 'WindowVariable', 'UnreachVariable', 'WindowUnreachVariable', 'WindowBatteryVariable'] as $prop) {
             $id = $this->ReadPropertyInteger($prop);
             if ($this->VarOk($id)) {
                 $this->RegisterMessage($id, VM_UPDATE);
@@ -260,6 +268,10 @@ class Rollladen extends IPSModule
             $this->OnActivity($a);
             $this->NotifyChange();
         }
+        if (in_array($SenderID, [$this->ReadPropertyInteger('WindowVariable'), $this->ReadPropertyInteger('WindowUnreachVariable'),
+            $this->ReadPropertyInteger('WindowBatteryVariable')], true)) {
+            $this->CheckWindowSensor(true);
+        }
         if ($SenderID === $this->ReadPropertyInteger('WindowVariable') && $changed) {
             $this->OnWindowChange();
         }
@@ -300,6 +312,7 @@ class Rollladen extends IPSModule
                 }
                 return;
             case 'SperreLokal':
+                $this->WriteAttributeBoolean('FireUnlocked', false); // Entscheidung des Benutzers gilt
                 $this->SetLocalLock((bool) $Value);
                 return;
             case 'SperreSymcon':
@@ -825,6 +838,11 @@ class Rollladen extends IPSModule
             return;
         }
 
+        // 1.38: bei Feueralarm Tastersperre aufheben (Flucht per Wandtaster), danach wiederherstellen
+        $this->FireUnlock(!empty($state['fireRaw']) || !empty($state['fire']));
+        // 1.38: Fensterkontakt auf Ausfall prüfen (z. B. Variable gelöscht)
+        $this->CheckWindowSensor(false);
+
         $dayInfo = $this->DayFor($state);
         $last = $this->ReadAttributeInteger('LastDay');
         if ($last !== -1 && $last !== (int) $dayInfo[0]) {
@@ -864,12 +882,17 @@ class Rollladen extends IPSModule
 
         if ($reason === 'Aussperrschutz' && !$this->ReadAttributeBoolean('LockoutActive')) {
             $this->WriteAttributeBoolean('LockoutActive', true);
-            $this->Notify('lockout', 'Aussperrschutz', IPS_GetName($this->InstanceID) . ': Tür/Fenster offen, Rollladen bleibt oben.');
+            $this->Notify('lockout', 'Aussperrschutz', IPS_GetName($this->InstanceID) . ($this->WindowFailedSafe()
+                ? ': Fensterkontakt ausgefallen, Rollladen fährt vorsichtshalber nicht zu.'
+                : ': Tür/Fenster offen, Rollladen bleibt oben.'));
         } elseif ($reason !== 'Aussperrschutz') {
             $this->WriteAttributeBoolean('LockoutActive', false);
         }
 
-        if ($pos !== null && abs($pos - $target) <= 1) {
+        $head = $this->HeadingPosition();
+        if ($head !== null && abs($head - $target) <= 1) {
+            // schon dort (bzw. fährt schon dorthin): eine noch wartende gestaffelte Fahrt verwerfen (1.38)
+            $this->ClearPending();
             $this->SetStatusText($reason);
             $this->NotifyChange();
             return;
@@ -1129,7 +1152,8 @@ class Rollladen extends IPSModule
             $lux = $s['brightness'];
         }
         $active = (bool) $st['active'];
-        $bright = $lux === null ? true : ($lux >= ($active ? $s['shadeLuxOff'] : $s['shadeLuxOn']));
+        // ohne Helligkeitswert: Beschattung nach Sonnenstand; ist der Sensor ausgefallen, keine Beschattung nach Helligkeit (1.38)
+        $bright = $lux === null ? empty($s['luxFail']) : ($lux >= ($active ? $s['shadeLuxOff'] : $s['shadeLuxOn']));
         $heat = !empty($s['heat']) && $inSun && ($lux === null || $lux >= $s['shadeLuxOff']);
         $want = !empty($s['shadeEnabled']) && $this->GetValue('Beschattung') && $inSun && ($bright || $heat);
 
@@ -1596,6 +1620,24 @@ class Rollladen extends IPSModule
             $this->SetStatusText('Bedienung über Symcon gesperrt');
             return;
         }
+        // 1.38: Fensterregel direkt vor dem Senden erneut prüfen. Eine Tür kann während der Wartezeit
+        // (gestaffeltes Fahren, „Alle ab“, Wiederholung) geöffnet worden sein.
+        if (in_array($source, ['Automatik', 'Zentralbefehl'], true) && !in_array($reason, ['Feueralarm', 'Einbruchalarm: alle hoch'], true)) {
+            [$t2, $r2] = $this->ApplyWindowRule($target, $reason, true);
+            if ($t2 > $target) {
+                $this->Log('Fahrt auf ' . $target . ' % verhindert', $r2, $source, 'erreicht', 'Sicherheit');
+                $target = $t2;
+                $reason = $r2;
+                $this->WriteAttributeInteger('LastTarget', $t2);
+                $this->WriteAttributeString('LastReason', $r2);
+                $head = $this->HeadingPosition();
+                if ($head !== null && abs($head - $t2) <= 1) {
+                    $this->SetStatusText($r2);
+                    $this->NotifyChange();
+                    return;
+                }
+            }
+        }
         // Fahrt wegen offenem Fenster merken (für „nach dem Schließen zurück“)
         $winReason = in_array($reason, ['Aussperrschutz', 'Fenster offen: ganz öffnen'], true) || strpos($reason, 'Lüften (Fenster') === 0;
         if ($winReason && $this->WindowState() > 0) {
@@ -1666,7 +1708,13 @@ class Rollladen extends IPSModule
         }
         $n = $this->ReadAttributeInteger('Retries');
         if ($n >= 3) {
-            $this->Log('Keine weiteren Versuche', 'Ziel ' . $to . ' % nach 3 Wiederholungen nicht erreicht', 'Überwachung', 'Fehler', 'Fehler');
+            if ($n === 3) {
+                // nur einmal melden (1.38)
+                $this->WriteAttributeInteger('Retries', 4);
+                $this->Log('Keine weiteren Versuche', 'Ziel ' . $to . ' % nach 3 Wiederholungen nicht erreicht', 'Überwachung', 'Fehler', 'Fehler');
+                $this->Notify('error', 'Rollladen ' . IPS_GetName($this->InstanceID),
+                    'Ziel ' . $to . ' % auch nach 3 Versuchen nicht erreicht. Bitte Aktor, Funk und CCU prüfen.');
+            }
             return;
         }
         $this->WriteAttributeInteger('Retries', $n + 1);
@@ -1800,6 +1848,9 @@ class Rollladen extends IPSModule
      */
     private function WindowMode(): string
     {
+        if ($this->WindowFailedSafe()) {
+            return 'hold'; // Kontakt ausgefallen: vorsichtshalber nicht zufahren (1.38)
+        }
         $w = $this->WindowState();
         if ($w === 2) {
             return ['hold', 'vent', 'open', 'none'][$this->ReadPropertyInteger('WindowOpenAction')] ?? 'hold';
@@ -1827,6 +1878,12 @@ class Rollladen extends IPSModule
         if ($mode === 'hold') {
             // nicht schließen: keine Fahrt nach unten, Position halten
             $pos = $this->CurrentPosition();
+            $m = $this->Motion();
+            if ($pos !== null && $this->OwnMotionRunning($m)) {
+                // eigene Fahrt läuft: Rückmeldung ist noch die alte. Fährt er hoch, nicht anhalten;
+                // fährt er runter, zurück auf die Stellung vor der Fahrt (1.38)
+                $pos = max($pos, (int) round(max($m['from'], (float) $m['to'])));
+            }
             if ($pos !== null && $target < $pos) {
                 return [$pos, 'Aussperrschutz'];
             }
@@ -1843,6 +1900,25 @@ class Rollladen extends IPSModule
             // Fenster wird geöffnet: Stellung davor merken
             $this->WriteAttributeInteger('WindowPrevPos', $this->CurrentPosition() ?? -1);
             $this->WriteAttributeBoolean('WindowMoved', false);
+            // 1.38: läuft gerade eine eigene Fahrt nach unten (Automatik, Zentrale, Visualisierung), sofort umkehren
+            $m = $this->Motion();
+            $mode = $this->WindowMode();
+            if ($this->OwnMotionRunning($m) && $m['to'] < $m['from'] - 1 && $mode !== 'none') {
+                $back = (int) round($m['from']);
+                if ($mode === 'open') {
+                    $back = 100;
+                } elseif ($mode === 'vent') {
+                    $back = max($m['to'], $this->ReadPropertyInteger('VentPosition'));
+                }
+                if ($back > $m['to']) {
+                    $this->ClearPending();
+                    $this->WriteAttributeInteger('LastTarget', $back);
+                    $this->WriteAttributeString('LastReason', 'Aussperrschutz');
+                    $this->Log('Abwärtsfahrt abgebrochen', 'Fenster/Tür während der Fahrt geöffnet', 'Fenster', 'erreicht', 'Sicherheit');
+                    $this->Drive($back, 'Aussperrschutz', 'Fenster', true);
+                    return;
+                }
+            }
         }
         if ($before > 0 && $now === 0) {
             $moved = $this->ReadAttributeBoolean('WindowMoved');
@@ -1873,6 +1949,92 @@ class Rollladen extends IPSModule
         }
         $this->WriteAttributeInteger('LastTarget', -1);
         $this->Evaluate();
+    }
+
+    /** Fensterkontakt ausgefallen? (Variable gelöscht oder Erreichbarkeit meldet nicht erreichbar) */
+    private function WindowFailed(): bool
+    {
+        $wid = $this->ReadPropertyInteger('WindowVariable');
+        if ($wid <= 1) {
+            return false; // kein Kontakt eingerichtet
+        }
+        if (!$this->VarOk($wid)) {
+            return true;
+        }
+        return $this->ReadFlag($this->ReadPropertyInteger('WindowUnreachVariable')) === true;
+    }
+
+    /** Ausfall, und „bei Ausfall als offen behandeln“ ist eingeschaltet. */
+    private function WindowFailedSafe(): bool
+    {
+        return $this->ReadPropertyBoolean('WindowFailSafe') && $this->WindowFailed();
+    }
+
+    /** Ausfall und schwache Batterie des Fensterkontakts melden; bei Änderung neu auswerten. */
+    private function CheckWindowSensor(bool $evaluate)
+    {
+        $name = IPS_GetName($this->InstanceID);
+        $fail = $this->WindowFailed();
+        if ($fail !== $this->ReadAttributeBoolean('WindowFail')) {
+            $this->WriteAttributeBoolean('WindowFail', $fail);
+            if ($fail) {
+                $how = $this->ReadPropertyBoolean('WindowFailSafe') ? 'Rollladen fährt vorsichtshalber nicht zu' : 'Fenster gilt als geschlossen';
+                $this->Log('Fensterkontakt ausgefallen', $how, 'Überwachung', 'Fehler', 'Fehler');
+                $this->Notify('sensor', 'Fensterkontakt ' . $name, 'Fensterkontakt nicht erreichbar: ' . $how . '.');
+            } else {
+                $this->Log('Fensterkontakt wieder erreichbar', 'Fensterregel gilt wieder normal', 'Überwachung', 'erreicht', 'Fehler');
+                $this->Notify('sensor', 'Fensterkontakt ' . $name, 'Fensterkontakt wieder erreichbar.');
+            }
+            if ($evaluate) {
+                $this->WriteAttributeInteger('LastTarget', -1);
+                $this->Evaluate();
+            }
+        }
+        $low = $this->ReadFlag($this->ReadPropertyInteger('WindowBatteryVariable')) === true;
+        if ($low !== $this->ReadAttributeBoolean('WindowBatLow')) {
+            $this->WriteAttributeBoolean('WindowBatLow', $low);
+            if ($low) {
+                $this->Log('Batterie Fensterkontakt schwach', 'bitte wechseln', 'Überwachung', 'Warnung', 'Fehler');
+                $this->Notify('sensor', 'Fensterkontakt ' . $name, 'Batterie des Fensterkontakts ist schwach, bitte wechseln.');
+            }
+        }
+    }
+
+    /** Feueralarm: Bedienung am Rollladen freigeben, nach dem Alarm die Sperre wiederherstellen. */
+    private function FireUnlock(bool $fire)
+    {
+        if ($fire && $this->GetValue('SperreLokal')) {
+            $this->WriteAttributeBoolean('FireUnlocked', true);
+            $this->SetLocalLock(false);
+            $this->Log('Tastersperre aufgehoben', 'Feueralarm: Bedienung am Rollladen wieder möglich', 'Sicherheit', 'erreicht', 'Sicherheit');
+        } elseif (!$fire && $this->ReadAttributeBoolean('FireUnlocked')) {
+            $this->WriteAttributeBoolean('FireUnlocked', false);
+            if (!$this->GetValue('SperreLokal')) {
+                $this->SetLocalLock(true);
+                $this->Log('Tastersperre wieder aktiv', 'Feueralarm beendet', 'Sicherheit', 'erreicht', 'Sicherheit');
+            }
+        }
+    }
+
+    /** Wohin der Rollladen gerade fährt (eigene Fahrt), sonst die Ist-Position. */
+    private function HeadingPosition(): ?int
+    {
+        $m = $this->Motion();
+        if ($this->OwnMotionRunning($m)) {
+            return (int) $m['to'];
+        }
+        return $this->CurrentPosition();
+    }
+
+    /** Läuft eine eigene Fahrt des Moduls? Mit Fahrstatus-Variable (DIRECTION/ACTIVITY_STATE) zählt deren Meldung. */
+    private function OwnMotionRunning(array $m): bool
+    {
+        if ($m['ext'] || !$this->MotionRunning($m)) {
+            return false;
+        }
+        $act = $this->ReadNumber($this->ReadPropertyInteger('ActivityVariable'));
+        // Fahrstatus noch nicht umgesprungen (erste Sekunden) oder fährt: als laufend werten
+        return $act === null || in_array((int) $act, [1, 2], true) || microtime(true) - $m['start'] < 3;
     }
 
     // ------------------------------------------------------------------

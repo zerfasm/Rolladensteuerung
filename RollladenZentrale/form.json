@@ -351,6 +351,43 @@
         },
         {
             "type": "ExpansionPanel",
+            "caption": "Sensor-Wächter",
+            "items": [
+                {
+                    "type": "Label",
+                    "caption": "Ein- und ausschalten über den Schalter „Sensor-Wächter“ (Variable und Übersicht). Geprüft werden Wind, Außentemperatur und Helligkeit, soweit eingerichtet."
+                },
+                {
+                    "type": "NumberSpinner",
+                    "name": "SensorMaxAge",
+                    "caption": "Ausgefallen, wenn so lange kein neuer Wert kommt (0 = nicht prüfen)",
+                    "suffix": " min",
+                    "minimum": 0,
+                    "maximum": 1440
+                },
+                {
+                    "type": "SelectVariable",
+                    "name": "WindUnreachVariable",
+                    "caption": "Erreichbarkeit Windsensor (optional: UNREACH aus Kanal 0)"
+                },
+                {
+                    "type": "SelectVariable",
+                    "name": "TemperatureUnreachVariable",
+                    "caption": "Erreichbarkeit Temperatursensor (optional: UNREACH aus Kanal 0)"
+                },
+                {
+                    "type": "SelectVariable",
+                    "name": "BrightnessUnreachVariable",
+                    "caption": "Erreichbarkeit Helligkeitssensor (optional: UNREACH aus Kanal 0)"
+                },
+                {
+                    "type": "Label",
+                    "caption": "Bei Ausfall: Meldung im Protokoll und Benachrichtigung. Temperatur fehlt → kein Hitzeschutz, Frostschutz von November bis März vorsichtshalber an. Helligkeit fehlt → Tag/Nacht ersatzweise nach Sonnenhöhe, keine Beschattung nach Helligkeit. Wind fehlt → nur Meldung (DWD-Warnung wirkt weiter)."
+                }
+            ]
+        },
+        {
+            "type": "ExpansionPanel",
             "caption": "Feiertage und Ferien",
             "items": [
                 {
@@ -664,9 +701,47 @@
                     ]
                 },
                 {
+                    "type": "Select",
+                    "name": "NotifyChannel",
+                    "caption": "Benachrichtigung über",
+                    "options": [
+                        {
+                            "caption": "Push (Visualisierung)",
+                            "value": 0
+                        },
+                        {
+                            "caption": "Push und Telegram",
+                            "value": 2
+                        },
+                        {
+                            "caption": "Telegram",
+                            "value": 1
+                        }
+                    ]
+                },
+                {
                     "type": "SelectInstance",
                     "name": "NotifyInstance",
                     "caption": "Visualisierung für Push-Meldungen"
+                },
+                {
+                    "type": "RowLayout",
+                    "items": [
+                        {
+                            "type": "PasswordTextBox",
+                            "name": "TelegramToken",
+                            "caption": "Telegram Bot-Token"
+                        },
+                        {
+                            "type": "ValidationTextBox",
+                            "name": "TelegramChatID",
+                            "caption": "Telegram Chat-ID (mehrere mit Komma)"
+                        }
+                    ]
+                },
+                {
+                    "type": "Label",
+                    "caption": "Telegram: Bot bei @BotFather anlegen (Token), dem Bot einmal schreiben, Chat-ID z. B. über @userinfobot herausfinden."
                 },
                 {
                     "type": "RowLayout",
@@ -690,8 +765,18 @@
                             "type": "CheckBox",
                             "name": "NotifyError",
                             "caption": "Fehler"
+                        },
+                        {
+                            "type": "CheckBox",
+                            "name": "NotifySensor",
+                            "caption": "Sensorausfall"
                         }
                     ]
+                },
+                {
+                    "type": "Button",
+                    "caption": "Testnachricht senden",
+                    "onClick": "echo ROLZ_TestNotify($id);"
                 }
             ]
         }
