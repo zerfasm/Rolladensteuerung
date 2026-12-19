@@ -1,4 +1,4 @@
-# Rollladensteuerung für IP-Symcon (Version 1.39)
+# Rollladensteuerung für IP-Symcon (Version 1.41)
 
 Autor: Zerfasm
 
@@ -51,6 +51,10 @@ Neu in 1.15: Das Bedienfeld rechts zeigt die gewählte Form des Rollladens (Fens
 Neu in 1.16: Fahrzeiten-Lesen für HomeMatic IP verbessert: sucht alle Kanäle des Aktors ab und versteht auch das HmIP-Format Einheit/Wert (*_UNIT / *_VALUE). Wird nichts gefunden, nennt die Meldung die vorhandenen Zeitparameter; alle Werte stehen zusätzlich im Debug-Fenster.
 
 Neu in 1.18: Rollladenpanzer in Mikes gewohnter Optik: weißer Grund mit grauen Lamellen (rgba(130,130,130,0.8), Raster 3 × 5 px).
+
+Neu in 1.41: Wartezeit für „nicht erreichbar“ selbst einstellbar (Zentrale › Sensor-Wächter, Standard 60 min). Gilt für Wind-, Temperatur- und Helligkeitssensor und für die Fensterkontakte.
+
+Neu in 1.40: Sensor-Wächter und Fensterkontakt reagieren nicht mehr auf kurzes Umspringen von UNREACH. „Nicht erreichbar“ zählt erst, wenn es 10 Minuten durchgehend ansteht und seitdem kein neuer Wert vom Sensor kam. Kommen trotz UNREACH weiter Werte, gilt der Sensor als in Ordnung.
 
 Neu in 1.39: Frostschutz-Ausnahme nach Abwesenheit. Hat das Modul einen Rollladen wegen Abwesenheit, „Alarmanlage scharf“ oder Einbruchalarm ganz geschlossen, fährt er nach der Rückkehr auch bei Frost wieder normal hoch. Ein Rollladen, der aus einem anderen Grund (Nacht vor dem Frost, Wandtaster) ganz unten steht, bleibt bei Frost weiter unten.
 

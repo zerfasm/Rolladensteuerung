@@ -111,6 +111,7 @@ class RollladenZentrale extends IPSModule
         $this->RegisterPropertyString('TelegramChatID', '');
         $this->RegisterPropertyBoolean('NotifySensor', true);
         $this->RegisterPropertyInteger('SensorMaxAge', 60);
+        $this->RegisterPropertyInteger('UnreachDelay', 60); // 1.41: Minuten „nicht erreichbar“ bis zur Meldung
         $this->RegisterPropertyInteger('WindUnreachVariable', 0);
         $this->RegisterPropertyInteger('TemperatureUnreachVariable', 0);
         $this->RegisterPropertyInteger('BrightnessUnreachVariable', 0);
@@ -565,11 +566,18 @@ class RollladenZentrale extends IPSModule
                 $fails[$key] = 'Variable fehlt';
                 continue;
             }
-            if ($this->ReadFlag($this->ReadPropertyInteger($unreachProp)) === true) {
-                $fails[$key] = 'nicht erreichbar';
-                continue;
-            }
             $updated = max((int) IPS_GetVariable($id)['VariableUpdated'], $started);
+            // 1.40/1.41: UNREACH springt bei Funk oft kurz um. Erst ausgefallen, wenn es die eingestellte Zeit durchgehend ansteht
+            // und seitdem kein neuer Wert vom Sensor kam.
+            $unreachID = $this->ReadPropertyInteger($unreachProp);
+            if ($this->ReadFlag($unreachID) === true) {
+                $since = (int) IPS_GetVariable($unreachID)['VariableChanged'];
+                $wait = max(1, $this->ReadPropertyInteger('UnreachDelay')) * 60;
+                if ($now - $since >= $wait && $updated <= $since && $now - $started >= $wait) {
+                    $fails[$key] = 'seit ' . round(($now - $since) / 60) . ' min nicht erreichbar';
+                    continue;
+                }
+            }
             if ($maxAge > 0 && $now - $updated > $maxAge) {
                 $fails[$key] = 'seit ' . round(($now - $updated) / 60) . ' min kein neuer Wert';
             }
@@ -1099,6 +1107,7 @@ class RollladenZentrale extends IPSModule
                 : (isset($fails['temp']) && in_array((int) date('n', $now), [11, 12, 1, 2, 3], true))),
             'sensorFail'    => array_keys($fails),
             'luxFail'       => isset($fails['lux']),
+            'unreachDelay'  => max(1, $this->ReadPropertyInteger('UnreachDelay')) * 60,
             'heat'          => $temperature !== null
                 && $temperature >= $this->ReadPropertyFloat('HeatThreshold') - (!empty($old['heat']) ? $this->ReadPropertyFloat('TempHysteresis') : 0),
             'shadeEnabled'  => (bool) $this->GetValue('Beschattung'),

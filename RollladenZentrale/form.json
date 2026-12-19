@@ -366,6 +366,14 @@
                     "maximum": 1440
                 },
                 {
+                    "type": "NumberSpinner",
+                    "name": "UnreachDelay",
+                    "caption": "Meldung, wenn so lange durchgehend „nicht erreichbar“ (gilt auch für Fensterkontakte)",
+                    "suffix": " min",
+                    "minimum": 1,
+                    "maximum": 1440
+                },
+                {
                     "type": "SelectVariable",
                     "name": "WindUnreachVariable",
                     "caption": "Erreichbarkeit Windsensor (optional: UNREACH aus Kanal 0)"

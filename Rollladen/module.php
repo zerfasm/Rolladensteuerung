@@ -12,6 +12,9 @@ require_once __DIR__ . '/../libs/RollladenHelper.php';
  */
 class Rollladen extends IPSModule
 {
+    /** Wartezeit „nicht erreichbar“ aus der Zentrale (Sekunden), pro Aufruf zwischengespeichert */
+    private $unreachDelay = null;
+
     use RollladenHelper;
 
     public function Create()
@@ -1968,7 +1971,17 @@ class Rollladen extends IPSModule
         if (!$this->VarOk($wid)) {
             return true;
         }
-        return $this->ReadFlag($this->ReadPropertyInteger('WindowUnreachVariable')) === true;
+        // 1.40/1.41: kurzes Umspringen von UNREACH ignorieren, erst nach der in der Zentrale eingestellten Zeit (Standard 60 min)
+        $u = $this->ReadPropertyInteger('WindowUnreachVariable');
+        if ($this->ReadFlag($u) !== true) {
+            return false;
+        }
+        $since = (int) IPS_GetVariable($u)['VariableChanged'];
+        if ($this->unreachDelay === null) {
+            $st = $this->ControllerState();
+            $this->unreachDelay = (int) ($st['unreachDelay'] ?? 3600);
+        }
+        return time() - $since >= $this->unreachDelay && (int) IPS_GetVariable($wid)['VariableUpdated'] <= $since;
     }
 
     /** Ausfall, und „bei Ausfall als offen behandeln“ ist eingeschaltet. */
