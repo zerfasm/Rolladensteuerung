@@ -384,7 +384,7 @@ class RollladenZentrale extends IPSModule
         return $this->ReadAttributeString('Log');
     }
 
-    /** Neuer Protokolleintrag. Art: Fahrten, Sicherheit, Fehler, Planwechsel. */
+    /** Neuer Protokolleintrag. Art: Fahrten, Fenster, Sicherheit, Fehler, Planwechsel. */
     public function AddLog(string $Shutter, string $Action, string $Reason, string $Source, string $Result, string $Kind)
     {
         $this->WriteLog(0, $Shutter, $Action, $Reason, $Source, $Result, $Kind);

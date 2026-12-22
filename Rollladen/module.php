@@ -1901,11 +1901,24 @@ class Rollladen extends IPSModule
         return [$target, $reason];
     }
 
+    /** Öffnen, Kippen und Schließen des Fensters ins Protokoll schreiben (1.42), immer vor der Fahrt, die daraus folgt. */
+    private function LogWindow(int $before, int $now)
+    {
+        if ($now === $before && $now > 0) {
+            return; // Rohwert geändert, Fenster aber unverändert offen bzw. gekippt
+        }
+        $names = ['geschlossen', 'gekippt', 'offen'];
+        $actions = ['Fenster geschlossen', 'Fenster gekippt', 'Fenster geöffnet'];
+        $reason = $now === $before ? 'Kontakt meldet geschlossen' : 'vorher ' . $names[$before];
+        $this->Log($actions[$now], $reason, 'Fensterkontakt', 'erreicht', 'Fenster');
+    }
+
     private function OnWindowChange()
     {
         $now = $this->WindowState();
         $before = $this->ReadAttributeInteger('WindowLast');
         $this->WriteAttributeInteger('WindowLast', $now);
+        $this->LogWindow($before, $now);
         if ($before === 0 && $now > 0) {
             // Fenster wird geöffnet: Stellung davor merken
             $this->WriteAttributeInteger('WindowPrevPos', $this->CurrentPosition() ?? -1);

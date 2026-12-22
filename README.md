@@ -1,4 +1,4 @@
-# Rollladensteuerung für IP-Symcon (Version 1.41)
+# Rollladensteuerung für IP-Symcon (Version 1.42)
 
 Autor: Zerfasm
 
@@ -51,6 +51,8 @@ Neu in 1.15: Das Bedienfeld rechts zeigt die gewählte Form des Rollladens (Fens
 Neu in 1.16: Fahrzeiten-Lesen für HomeMatic IP verbessert: sucht alle Kanäle des Aktors ab und versteht auch das HmIP-Format Einheit/Wert (*_UNIT / *_VALUE). Wird nichts gefunden, nennt die Meldung die vorhandenen Zeitparameter; alle Werte stehen zusätzlich im Debug-Fenster.
 
 Neu in 1.18: Rollladenpanzer in Mikes gewohnter Optik: weißer Grund mit grauen Lamellen (rgba(130,130,130,0.8), Raster 3 × 5 px).
+
+Neu in 1.42: Das Protokoll zeigt, wann ein Fenster geöffnet, gekippt oder geschlossen wurde (Auslöser „Fensterkontakt“), mit eigenem Filter „Fenster“. Gilt für jeden Rollladen, bei dem ein Fensterkontakt gewählt ist.
 
 Neu in 1.41: Wartezeit für „nicht erreichbar“ selbst einstellbar (Zentrale › Sensor-Wächter, Standard 60 min). Gilt für Wind-, Temperatur- und Helligkeitssensor und für die Fensterkontakte.
 
@@ -266,7 +268,7 @@ $log = json_decode(ROLZ_GetLog($id), true); // Protokoll, neueste zuerst
 
 ## 5. Protokoll
 
-Jede Fahrt und jedes wichtige Ereignis wird mit Zeit, Rollladen, Aktion, Grund, Auslöser und Ergebnis gespeichert (Standard: letzte 500 Einträge). Arten: Fahrten, Sicherheit, Fehler, Planwechsel. Optional zusätzlich als Textdatei `rollladen-JJJJ-MM.log` im Log-Ordner von Symcon.
+Jede Fahrt und jedes wichtige Ereignis wird mit Zeit, Rollladen, Aktion, Grund, Auslöser und Ergebnis gespeichert (Standard: letzte 500 Einträge). Arten: Fahrten, Fenster, Sicherheit, Fehler, Planwechsel. Optional zusätzlich als Textdatei `rollladen-JJJJ-MM.log` im Log-Ordner von Symcon.
 
 Hier findest du es:
 
