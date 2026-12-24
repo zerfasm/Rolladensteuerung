@@ -1,4 +1,4 @@
-# Rollladensteuerung für IP-Symcon (Version 1.42)
+# Rollladensteuerung für IP-Symcon (Version 1.44)
 
 Autor: Zerfasm
 
@@ -51,6 +51,10 @@ Neu in 1.15: Das Bedienfeld rechts zeigt die gewählte Form des Rollladens (Fens
 Neu in 1.16: Fahrzeiten-Lesen für HomeMatic IP verbessert: sucht alle Kanäle des Aktors ab und versteht auch das HmIP-Format Einheit/Wert (*_UNIT / *_VALUE). Wird nichts gefunden, nennt die Meldung die vorhandenen Zeitparameter; alle Werte stehen zusätzlich im Debug-Fenster.
 
 Neu in 1.18: Rollladenpanzer in Mikes gewohnter Optik: weißer Grund mit grauen Lamellen (rgba(130,130,130,0.8), Raster 3 × 5 px).
+
+Neu in 1.44: Abruf der Schulferien repariert. Das Modul hat Symcon bisher eine nicht dokumentierte Option übergeben, der Abruf konnte deshalb still fehlschlagen. Klappt der Abruf über Symcon nicht, versucht das Modul einen zweiten Weg. Fehler stehen jetzt unter „Feiertage und Ferien“ und im Protokoll, bereits geladene Ferien bleiben dabei erhalten. „Ferien neu laden“ zeigt das Ergebnis sofort an. Nach dem Update und beim Wechsel des Bundeslands werden die Ferien gleich neu geladen.
+
+Neu in 1.43: Die Ereignisliste in der Kachel des einzelnen Rollladens zeigt die Uhrzeit jetzt auch mit Sekunden, wie alle anderen Protokollansichten.
 
 Neu in 1.42: Das Protokoll zeigt, wann ein Fenster geöffnet, gekippt oder geschlossen wurde (Auslöser „Fensterkontakt“), mit eigenem Filter „Fenster“. Gilt für jeden Rollladen, bei dem ein Fensterkontakt gewählt ist.
 

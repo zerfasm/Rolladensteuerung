@@ -124,7 +124,10 @@ class RollladenZentrale extends IPSModule
         $this->RegisterAttributeString('DayState', '{}');
         $this->RegisterAttributeString('Log', '[]');
         $this->RegisterAttributeString('OnlineVacations', '[]');
-        $this->RegisterAttributeInteger('OnlineVacationsFetched', 0);
+        $this->RegisterAttributeInteger('OnlineVacationsFetched', 0); // letzter erfolgreicher Abruf
+        $this->RegisterAttributeInteger('VacationsNext', 0); // 1.44: nächster Abruf frühestens (0 = sofort)
+        $this->RegisterAttributeString('VacationsState', ''); // 1.44: Bundesland der geladenen Ferien
+        $this->RegisterAttributeString('VacationsError', ''); // 1.44: letzter Abruffehler, leer = in Ordnung
         $this->RegisterAttributeInteger('StormUntil', 0);
         $this->RegisterAttributeString('LastDate', '');
         $this->RegisterAttributeInteger('PhaseId', 1);
@@ -312,7 +315,8 @@ class RollladenZentrale extends IPSModule
             }
         }
         $this->XmasAuto();
-        if ($this->ReadPropertyBoolean('VacationOnline') && time() - $this->ReadAttributeInteger('OnlineVacationsFetched') > 86400) {
+        if ($this->ReadPropertyBoolean('VacationOnline')
+            && (time() >= $this->ReadAttributeInteger('VacationsNext') || $this->ReadAttributeString('VacationsState') !== $this->ReadPropertyString('State'))) {
             $this->FetchVacations();
         }
         $this->UpdateState(true);
@@ -606,42 +610,113 @@ class RollladenZentrale extends IPSModule
         }
     }
 
-    /** Ferientermine sofort neu abrufen. */
-    public function FetchVacations()
+    /** Ferientermine sofort neu abrufen. Liefert eine Meldung für das Formular. */
+    public function FetchVacations(): string
     {
-        $this->WriteAttributeInteger('OnlineVacationsFetched', time());
         $state = $this->ReadPropertyString('State');
-        $from = date('Y') . '-01-01';
-        $to = (date('Y') + 1) . '-12-31';
+        if (!in_array($this->ReadAttributeString('VacationsState'), ['', $state], true)) {
+            // Ferien eines anderen Bundeslands nicht weiterverwenden
+            $this->WriteAttributeString('OnlineVacations', '[]');
+        }
+        $this->WriteAttributeString('VacationsState', $state);
+        // vor dem Abruf setzen, damit ein Abbruch nicht jede Minute wiederholt wird
+        $this->WriteAttributeInteger('VacationsNext', time() + 3600);
         $url = 'https://openholidaysapi.org/SchoolHolidays?countryIsoCode=DE&subdivisionCode=DE-' . urlencode($state)
-            . '&languageIsoCode=DE&validFrom=' . $from . '&validTo=' . $to;
-        $raw = false;
-        if (function_exists('Sys_GetURLContentEx')) {
-            $raw = @Sys_GetURLContentEx($url, ['Timeout' => 10000, 'Headers' => ['Accept: application/json']]);
+            . '&languageIsoCode=DE&validFrom=' . date('Y') . '-01-01&validTo=' . (date('Y') + 1) . '-12-31';
+
+        [$raw, $error] = $this->DownloadVacations($url);
+        $list = $raw !== null ? $this->ParseVacations($raw) : [];
+        if ($raw !== null && !$list) {
+            $error = 'Antwort ohne Ferientermine: ' . substr(trim(strip_tags($raw)), 0, 120);
+        }
+
+        $error = mb_convert_encoding($error, 'UTF-8', 'UTF-8'); // abgeschnittene Zeichen dürfen das Protokoll nicht beschädigen
+        $before = $this->ReadAttributeString('VacationsError');
+        if (!$list) {
+            // bisher geladene Ferien behalten, in 1 Stunde erneut versuchen
+            $this->WriteAttributeString('VacationsError', $error);
+            $this->SendDebug('Ferien', 'Abruf fehlgeschlagen, neuer Versuch in 1 Stunde: ' . $error, 0);
+            if ($before === '') {
+                $this->AddLog('Zentrale', 'Schulferien nicht geladen', $error, 'Zentrale', 'Fehler', 'Fehler');
+            }
         } else {
-            $ctx = stream_context_create(['http' => ['timeout' => 10, 'header' => "Accept: application/json\r\n"]]);
-            $raw = @file_get_contents($url, false, $ctx);
+            $this->WriteAttributeString('OnlineVacations', json_encode($list));
+            $this->WriteAttributeInteger('OnlineVacationsFetched', time());
+            $this->WriteAttributeInteger('VacationsNext', time() + 86400);
+            $this->WriteAttributeString('VacationsError', '');
+            $this->SendDebug('Ferien', count($list) . ' Zeiträume geladen', 0);
+            if ($before !== '') {
+                $this->AddLog('Zentrale', 'Schulferien wieder geladen', count($list) . ' Zeiträume', 'Zentrale', 'erreicht', 'Fehler');
+            }
         }
-        $data = is_string($raw) ? json_decode($raw, true) : null;
-        if (!is_array($data)) {
-            // in 1 Stunde erneut versuchen statt erst morgen
-            $this->WriteAttributeInteger('OnlineVacationsFetched', time() - 86400 + 3600);
-            $this->SendDebug('Ferien', 'Abruf fehlgeschlagen, neuer Versuch in 1 Stunde', 0);
-            return;
+        $text = $this->VacationInfoText();
+        $this->UpdateFormField('VacationInfo', 'caption', $text);
+        return $text;
+    }
+
+    /** @return array [?string Antwort, string Fehlertext] */
+    private function DownloadVacations(string $url): array
+    {
+        $errors = [];
+        if (function_exists('Sys_GetURLContentEx')) {
+            error_clear_last();
+            // Nur dokumentierte Optionen: „Headers“ kennt die Funktion nicht (Fehler bis 1.43)
+            $raw = @Sys_GetURLContentEx($url, ['Timeout' => 8000]);
+            if (is_string($raw) && $raw !== '') {
+                return [$raw, ''];
+            }
+            $errors[] = 'Symcon: ' . trim(strip_tags(error_get_last()['message'] ?? 'keine Antwort'));
         }
+        if (function_exists('curl_init')) {
+            // zweiter Weg, falls der Abruf über Symcon scheitert
+            $ch = curl_init($url);
+            curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_CONNECTTIMEOUT => 5, CURLOPT_TIMEOUT => 8]);
+            $raw = curl_exec($ch);
+            $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            $err = curl_error($ch);
+            unset($ch);
+            if (is_string($raw) && $raw !== '' && $code === 200) {
+                return [$raw, ''];
+            }
+            $errors[] = 'cURL: ' . ($err !== '' ? $err : 'HTTP ' . $code);
+        }
+        return [null, $errors ? implode(' · ', $errors) : 'keine Abruffunktion verfügbar'];
+    }
+
+    /** Wertet die Antwort aus. Fehlerantworten und unvollständige Einträge ergeben keine Zeiträume. */
+    private function ParseVacations(string $raw): array
+    {
+        $data = json_decode($raw, true);
         $list = [];
-        foreach ($data as $item) {
-            if (!isset($item['startDate'], $item['endDate'])) {
+        foreach (is_array($data) ? $data : [] as $item) {
+            if (!is_array($item) || !isset($item['startDate'], $item['endDate'])) {
                 continue;
             }
-            $name = 'Ferien';
-            if (isset($item['name'][0]['text'])) {
-                $name = (string) $item['name'][0]['text'];
-            }
-            $list[] = ['from' => substr((string) $item['startDate'], 0, 10), 'to' => substr((string) $item['endDate'], 0, 10), 'name' => $name];
+            $list[] = [
+                'from' => substr((string) $item['startDate'], 0, 10),
+                'to'   => substr((string) $item['endDate'], 0, 10),
+                'name' => (string) ($item['name'][0]['text'] ?? 'Ferien')
+            ];
         }
-        $this->WriteAttributeString('OnlineVacations', json_encode($list));
-        $this->SendDebug('Ferien', count($list) . ' Zeiträume geladen', 0);
+        return $list;
+    }
+
+    private function VacationInfoText(): string
+    {
+        $texts = [];
+        foreach (json_decode($this->ReadAttributeString('OnlineVacations'), true) ?: [] as $v) {
+            if ($v['to'] >= date('Y-m-d')) {
+                $texts[] = $v['name'] . ' ' . date('d.m.', strtotime($v['from'])) . '–' . date('d.m.Y', strtotime($v['to']));
+            }
+        }
+        $info = $texts ? 'Geladene Ferien: ' . implode(', ', array_slice($texts, 0, 6)) : 'Noch keine Ferien geladen.';
+        $error = $this->ReadAttributeString('VacationsError');
+        if ($error !== '') {
+            $info .= "\nLetzter Abruf fehlgeschlagen (" . $error . '). Neuer Versuch ab ' . date('d.m. H:i', $this->ReadAttributeInteger('VacationsNext')) . ' Uhr.';
+        } elseif ($texts && $this->ReadAttributeInteger('OnlineVacationsFetched') > 0) {
+            $info .= ' (Stand ' . date('d.m.Y H:i', $this->ReadAttributeInteger('OnlineVacationsFetched')) . ')';
+        }
+        return $info;
     }
 
     public function GetConfigurationForm()
@@ -656,13 +731,6 @@ class RollladenZentrale extends IPSModule
                 'position' => $pos ? GetValueInteger($pos) . ' %' : '-',
                 'status'   => $st ? GetValueString($st) : ''
             ];
-        }
-        $vac = json_decode($this->ReadAttributeString('OnlineVacations'), true) ?: [];
-        $vacText = [];
-        foreach ($vac as $v) {
-            if ($v['to'] >= date('Y-m-d')) {
-                $vacText[] = $v['name'] . ' ' . date('d.m.', strtotime($v['from'])) . '–' . date('d.m.Y', strtotime($v['to']));
-            }
         }
         $this->PatchForm($form['actions'], 'ShutterList', 'values', $rows);
         $logRows = [];
@@ -679,7 +747,7 @@ class RollladenZentrale extends IPSModule
             ? 'Die Übersicht steckt fertig in der Variable „Rollladen-Übersicht“ (unter dieser Instanz). Im Heimnetz: ' . $this->HookAddress()
               . ($this->ConnectAddress() !== '' ? '  ·  Von unterwegs (verschlüsselt über Symcon Connect): ' . $this->ConnectAddress() : '  ·  Für unterwegs Symcon Connect aktivieren, Port 3777 nicht im Router freigeben.')
             : '');
-        $this->PatchForm($form['elements'], 'VacationInfo', 'caption', $vacText ? 'Geladene Ferien: ' . implode(', ', array_slice($vacText, 0, 6)) : 'Noch keine Ferien geladen.');
+        $this->PatchForm($form['elements'], 'VacationInfo', 'caption', $this->VacationInfoText());
         $this->PatchForm($form['elements'], 'HolidayInfo', 'caption', 'Feiertage ' . date('Y') . ': ' . implode(', ', array_map(function ($d, $n) {
             return date('d.m.', strtotime($d)) . ' ' . $n;
         }, array_keys($this->Holidays((int) date('Y'))), $this->Holidays((int) date('Y')))));

@@ -816,7 +816,7 @@
                 {
                     "type": "Button",
                     "caption": "Ferien neu laden",
-                    "onClick": "ROLZ_FetchVacations($id);"
+                    "onClick": "echo ROLZ_FetchVacations($id);"
                 }
             ]
         },

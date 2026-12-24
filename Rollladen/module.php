@@ -2548,7 +2548,7 @@ class Rollladen extends IPSModule
                 foreach (json_decode(ROLZ_GetLog($this->ReadPropertyInteger('ControllerID')), true) ?: [] as $e) {
                     $eid = (int) ($e['id'] ?? 0);
                     if ($eid === $this->InstanceID || ($eid === 0 && $e['name'] === $name)) {
-                        $data['log'][] = ['t' => date('d.m. H:i', (int) $e['t']), 'action' => $e['action'], 'reason' => $e['reason']];
+                        $data['log'][] = ['t' => date('d.m. H:i:s', (int) $e['t']), 'action' => $e['action'], 'reason' => $e['reason']];
                         if (count($data['log']) >= 10) {
                             break;
                         }
