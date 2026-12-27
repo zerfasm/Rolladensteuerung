@@ -787,6 +787,39 @@
                     "onClick": "echo ROLZ_TestNotify($id);"
                 }
             ]
+        },
+        {
+            "type": "ExpansionPanel",
+            "name": "CCUCertPanel",
+            "caption": "Verbindung zur CCU",
+            "items": [
+                {
+                    "type": "Label",
+                    "caption": "Bei verschlüsselter Verbindung (SSL im HomeMatic Socket) prüft das Modul, ob es wirklich mit deiner CCU spricht. Dafür einmal das Zertifikat speichern, während du im Heimnetz bist."
+                },
+                {
+                    "type": "Label",
+                    "name": "CCUCertInfo",
+                    "caption": ""
+                },
+                {
+                    "type": "RowLayout",
+                    "items": [
+                        {
+                            "type": "Button",
+                            "caption": "Zertifikat der CCU speichern",
+                            "onClick": "echo ROLZ_SaveCCUCertificate($id);",
+                            "confirm": "Das aktuelle Zertifikat der CCU wird als vertrauenswürdig gespeichert. Ein bereits gespeichertes wird ersetzt. Fortfahren?"
+                        },
+                        {
+                            "type": "Button",
+                            "caption": "Gespeichertes Zertifikat löschen",
+                            "onClick": "echo ROLZ_ClearCCUCertificate($id);",
+                            "confirm": "Die Verbindung zur CCU wird danach nicht mehr geprüft. Fortfahren?"
+                        }
+                    ]
+                }
+            ]
         }
     ],
     "actions": [

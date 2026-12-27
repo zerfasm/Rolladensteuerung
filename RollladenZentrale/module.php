@@ -26,6 +26,9 @@ class RollladenZentrale extends IPSModule
         'TH' => 'Thüringen'
     ];
 
+    /** Höchstzahl gespeicherter Absender mit Fehlversuchen */
+    private const MAX_HOOK_FAILS = 200;
+
     public function Create()
     {
         parent::Create();
@@ -141,6 +144,8 @@ class RollladenZentrale extends IPSModule
         $this->RegisterPropertyString('WebUser', '');
         $this->RegisterPropertyString('WebPassword', '');
         $this->RegisterAttributeString('HookFails', '{}');
+        // 1.45: gespeicherte Zertifikate der CCU, "host:port" => {fp, at, bad}
+        $this->RegisterAttributeString('CCUCerts', '{}');
 
         $this->RegisterTimer('Update', 0, 'ROLZ_Update($_IPS[\'TARGET\']);');
 
@@ -747,11 +752,158 @@ class RollladenZentrale extends IPSModule
             ? 'Die Übersicht steckt fertig in der Variable „Rollladen-Übersicht“ (unter dieser Instanz). Im Heimnetz: ' . $this->HookAddress()
               . ($this->ConnectAddress() !== '' ? '  ·  Von unterwegs (verschlüsselt über Symcon Connect): ' . $this->ConnectAddress() : '  ·  Für unterwegs Symcon Connect aktivieren, Port 3777 nicht im Router freigeben.')
             : '');
+        [$ccuText, $ccuWarn] = $this->CCUCertInfo();
+        $this->PatchForm($form['elements'], 'CCUCertInfo', 'caption', $ccuText);
+        if ($ccuWarn) {
+            $this->PatchForm($form['elements'], 'CCUCertPanel', 'caption', 'Verbindung zur CCU (Warnung)');
+            $this->PatchForm($form['elements'], 'CCUCertPanel', 'expanded', true);
+        }
         $this->PatchForm($form['elements'], 'VacationInfo', 'caption', $this->VacationInfoText());
         $this->PatchForm($form['elements'], 'HolidayInfo', 'caption', 'Feiertage ' . date('Y') . ': ' . implode(', ', array_map(function ($d, $n) {
             return date('d.m.', strtotime($d)) . ' ' . $n;
         }, array_keys($this->Holidays((int) date('Y'))), $this->Holidays((int) date('Y')))));
         return json_encode($form);
+    }
+
+    // ------------------------------------------------------------------
+    // Zertifikat der CCU (1.45)
+    // ------------------------------------------------------------------
+
+    private function CCUCerts(): array
+    {
+        $c = json_decode($this->ReadAttributeString('CCUCerts'), true);
+        return is_array($c) ? $c : [];
+    }
+
+    /** CCU-Verbindungen aller Rollläden, "host:port" => {host, port, ssl, auth}. */
+    private function CCUEndpoints(): array
+    {
+        $out = [];
+        foreach ($this->GetShutters() as $id) {
+            $e = json_decode(ROL_GetCCUEndpoint($id), true);
+            if (is_array($e) && isset($e['host'], $e['port'])) {
+                $out[$e['host'] . ':' . $e['port']] = $e;
+            }
+        }
+        ksort($out);
+        return $out;
+    }
+
+    /** Gespeicherter SHA-256-Fingerabdruck einer CCU-Verbindung, '' wenn keiner gespeichert ist. */
+    public function GetCCUFingerprint(string $Host, int $Port): string
+    {
+        return (string) ($this->CCUCerts()[$Host . ':' . $Port]['fp'] ?? '');
+    }
+
+    /** Speichert die aktuellen Zertifikate der CCU. Dabei werden keine Zugangsdaten gesendet. */
+    public function SaveCCUCertificate(): string
+    {
+        $msg = [];
+        $new = [];
+        foreach ($this->CCUEndpoints() as $key => $e) {
+            if (!$e['ssl']) {
+                continue;
+            }
+            $fp = $this->FetchFingerprint($e['host'], $e['port']);
+            if ($fp === '') {
+                $msg[] = $key . ': Zertifikat konnte nicht gelesen werden, nichts geändert.';
+                continue;
+            }
+            $old = $this->GetCCUFingerprint($e['host'], $e['port']);
+            $new[$key] = ['fp' => $fp, 'at' => time(), 'bad' => 0];
+            $msg[] = $key . ': ' . ($old === '' ? 'gespeichert' : ($old === $fp ? 'unverändert' : 'ERSETZT, das Zertifikat ist anders als bisher')) . ', ' . $this->FingerprintText($fp);
+        }
+        if ($new) {
+            $this->Locked('ROLZ_CCU', function () use ($new) {
+                $this->WriteAttributeString('CCUCerts', json_encode(array_merge($this->CCUCerts(), $new)));
+            });
+            $this->AddLog('Zentrale', 'Zertifikat der CCU gespeichert', implode(', ', array_keys($new)), 'Konsole', 'erreicht', 'Sicherheit');
+            $this->RefreshCCUCertInfo();
+        }
+        return $msg ? implode("\n", $msg) : 'Keine verschlüsselte Verbindung (SSL) zur CCU gefunden.';
+    }
+
+    /** Löscht die gespeicherten Zertifikate. Danach wird wieder ohne Prüfung verbunden. */
+    public function ClearCCUCertificate(): string
+    {
+        $this->Locked('ROLZ_CCU', function () {
+            $this->WriteAttributeString('CCUCerts', '{}');
+        });
+        $this->AddLog('Zentrale', 'Zertifikat der CCU gelöscht', 'Bedienung', 'Konsole', 'erreicht', 'Sicherheit');
+        $this->RefreshCCUCertInfo();
+        return 'Gespeichertes Zertifikat gelöscht. Die Verbindung zur CCU wird nicht mehr geprüft.';
+    }
+
+    /** Meldung eines Rollladens: Zertifikat passt nicht. Protokoll und Benachrichtigung höchstens einmal am Tag. */
+    public function ReportCCUCertificate(string $Host, int $Port)
+    {
+        $key = $Host . ':' . $Port;
+        $report = $this->Locked('ROLZ_CCU', function () use ($key) {
+            $certs = $this->CCUCerts();
+            if (!isset($certs[$key]) || time() - (int) $certs[$key]['bad'] < 86400) {
+                return false;
+            }
+            $certs[$key]['bad'] = time();
+            $this->WriteAttributeString('CCUCerts', json_encode($certs));
+            return true;
+        });
+        if ($report) {
+            $this->AddLog('Zentrale', 'Verbindung zur CCU abgelehnt', 'Zertifikat von ' . $key . ' passt nicht zum gespeicherten', 'Überwachung', 'Fehler', 'Sicherheit');
+            $this->Notify('error', 'Rollladensteuerung', 'Das Zertifikat der CCU (' . $key . ') hat sich geändert. Verbindung abgelehnt, bitte prüfen.');
+        }
+    }
+
+    private function FetchFingerprint(string $host, int $port): string
+    {
+        $ctx = stream_context_create(['ssl' => [
+            'capture_peer_cert' => true, 'verify_peer' => false, 'verify_peer_name' => false, 'allow_self_signed' => true
+        ]]);
+        $s = @stream_socket_client('ssl://' . $host . ':' . $port, $errno, $error, 5, STREAM_CLIENT_CONNECT, $ctx);
+        if ($s === false) {
+            $this->SendDebug('CCU', 'Zertifikat ' . $host . ':' . $port . ': ' . $error, 0);
+            return '';
+        }
+        $cert = stream_context_get_params($s)['options']['ssl']['peer_certificate'] ?? null;
+        fclose($s);
+        return $cert ? (string) openssl_x509_fingerprint($cert, 'sha256') : '';
+    }
+
+    private function FingerprintText(string $fp): string
+    {
+        return 'SHA-256 ' . strtoupper(implode(':', str_split($fp, 2)));
+    }
+
+    /** @return array{0:string,1:bool} [Text für das Formular, Warnung nötig] */
+    private function CCUCertInfo(): array
+    {
+        $certs = $this->CCUCerts();
+        $lines = [];
+        $warn = false;
+        foreach ($this->CCUEndpoints() as $key => $e) {
+            $c = $certs[$key] ?? null;
+            if (!$e['ssl']) {
+                $warn = $warn || $e['auth'];
+                $lines[] = $key . ': ' . ($e['auth']
+                    ? 'WARNUNG: Benutzer und Passwort werden unverschlüsselt (HTTP) gesendet. Bitte im HomeMatic Socket SSL einschalten.'
+                    : 'unverschlüsselt (HTTP), ohne Zugangsdaten.');
+            } elseif ($c === null) {
+                $warn = true;
+                $lines[] = $key . ': WARNUNG: Das Zertifikat der CCU wird nicht geprüft. Bitte „Zertifikat der CCU speichern“ anklicken.';
+            } elseif ($c['bad'] > 0) {
+                $warn = true;
+                $lines[] = $key . ': WARNUNG: Verbindung am ' . date('d.m.Y H:i', $c['bad']) . ' abgelehnt, das Zertifikat passte nicht. Nur neu speichern, wenn du die CCU oder ihr Zertifikat selbst geändert hast. Gespeichert: ' . $this->FingerprintText($c['fp']);
+            } else {
+                $lines[] = $key . ': Zertifikat wird geprüft, gespeichert am ' . date('d.m.Y H:i', $c['at']) . '. ' . $this->FingerprintText($c['fp']);
+            }
+        }
+        return [$lines ? implode("\n", $lines) : 'Noch kein Rollladen mit HomeMatic-Aktor zugeordnet.', $warn];
+    }
+
+    private function RefreshCCUCertInfo()
+    {
+        if (method_exists($this, 'UpdateFormField')) {
+            $this->UpdateFormField('CCUCertInfo', 'caption', $this->CCUCertInfo()[0]);
+        }
     }
 
     // ------------------------------------------------------------------
@@ -856,16 +1008,18 @@ class RollladenZentrale extends IPSModule
         // Kein X-Frame-Options/frame-ancestors: die Kachel-Visualisierung bettet HTMLBoxen in eigene
         // (teils sandboxed) Frames ein, das würde die eigene Übersicht blockieren. Schutz erfolgt über den Schlüssel.
 
-        $ip = (string) ($_SERVER['REMOTE_ADDR'] ?? '');
+        [$ip, $local] = $this->RequestSource();
+        $this->SendDebug('Webzugriff', 'Absender ' . $ip . ($local ? ' (Heimnetz)' : ' (extern)')
+            . (isset($_SERVER['HTTP_X_FORWARDED_FOR']) ? ', weitergeleitet' : ', direkt'), 0);
         if (!$this->ReadPropertyBoolean('WebVisu')) {
             $this->HookDeny(404, 'Nicht verfügbar');
             return;
         }
-        if ($this->ReadPropertyBoolean('WebLocalOnly') && !$this->IsLocalAddress($ip)) {
+        if ($this->ReadPropertyBoolean('WebLocalOnly') && !$local) {
             $this->HookDeny(403, 'Nur im Heimnetz erlaubt');
             return;
         }
-        if (!$this->IsLocalAddress($ip) && $this->HookLocked($ip)) {
+        if (!$local && $this->HookLocked($ip)) {
             $this->HookDeny(429, 'Zu viele Fehlversuche, bitte später erneut versuchen');
             return;
         }
@@ -878,7 +1032,7 @@ class RollladenZentrale extends IPSModule
             $p = (string) ($_SERVER['PHP_AUTH_PW'] ?? '');
             if (!hash_equals($user, $u) || !hash_equals($pass, $p)) {
                 if ($u !== '' || $p !== '') {
-                    $this->HookFailed($ip, 'falsches Passwort');
+                    $this->HookFailed($ip, $local, 'falsches Passwort');
                 }
                 header('WWW-Authenticate: Basic realm="Rollladensteuerung", charset="UTF-8"');
                 $this->HookDeny(401, 'Anmeldung erforderlich');
@@ -893,7 +1047,7 @@ class RollladenZentrale extends IPSModule
         if ($method === 'POST') {
             $body = json_decode((string) file_get_contents('php://input'), true);
             if (!is_array($body) || strlen($key) < 32 || !hash_equals($key, (string) ($body['key'] ?? ''))) {
-                $this->HookFailed($ip, 'falscher Schlüssel');
+                $this->HookFailed($ip, $local, 'falscher Schlüssel');
                 $this->HookDeny(403, 'Zugriff verweigert');
                 return;
             }
@@ -903,7 +1057,7 @@ class RollladenZentrale extends IPSModule
                 $this->HookDeny(403, 'Fremde Herkunft');
                 return;
             }
-            $this->HookSuccess($ip);
+            $this->HookSuccess($ip, $local);
             if (($body['do'] ?? '') === 'action') {
                 $ident = (string) ($body['ident'] ?? '');
                 $value = $body['value'] ?? '';
@@ -918,11 +1072,11 @@ class RollladenZentrale extends IPSModule
 
         // Seite selbst: Schlüssel einmalig im Aufruf (steckt in der Variable), danach nur noch im Speicher der Seite
         if (strlen($key) < 32 || !hash_equals($key, (string) ($_GET['key'] ?? ''))) {
-            $this->HookFailed($ip, 'falscher Schlüssel');
+            $this->HookFailed($ip, $local, 'falscher Schlüssel');
             $this->HookDeny(403, 'Zugriff verweigert');
             return;
         }
-        $this->HookSuccess($ip);
+        $this->HookSuccess($ip, $local);
         header('Content-Type: text/html; charset=utf-8');
         $html = file_get_contents(__DIR__ . '/module.html');
         echo '<!DOCTYPE html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
@@ -974,13 +1128,49 @@ class RollladenZentrale extends IPSModule
         echo $text;
     }
 
+    /**
+     * Echte Absenderadresse der aktuellen Anfrage und ob sie aus dem Heimnetz kommt.
+     * Weitergeleitete Anfragen (z. B. Symcon Connect) gelten immer als extern. Die weitergeleitete Adresse zählt
+     * nur, wenn die Anfrage vom Symcon-Rechner selbst kommt, und davon nur der letzte Eintrag.
+     *
+     * @return array{0:string,1:bool} [Adresse, Heimnetz]
+     */
+    private function RequestSource(): array
+    {
+        $ip = $this->NormalizeAddress((string) ($_SERVER['REMOTE_ADDR'] ?? ''));
+        if (!isset($_SERVER['HTTP_X_FORWARDED_FOR'])) {
+            return [$ip === '' ? 'unbekannt' : $ip, $this->IsLocalAddress($ip)];
+        }
+        if ($ip === '::1' || strpos($ip, '127.') === 0) {
+            $list = explode(',', (string) $_SERVER['HTTP_X_FORWARDED_FOR']);
+            $ip = $this->NormalizeAddress((string) end($list));
+        }
+        return [$ip === '' ? 'unbekannt' : $ip, false];
+    }
+
+    /** Einheitliche Schreibweise einer IP-Adresse (ohne Port und Zone, IPv4 in IPv6 als IPv4), '' wenn ungültig. */
+    private function NormalizeAddress(string $ip): string
+    {
+        $ip = trim($ip);
+        if (preg_match('/^\[([^\]]+)\](?::\d+)?$/', $ip, $m) || preg_match('/^(\d+\.\d+\.\d+\.\d+):\d+$/', $ip, $m)) {
+            $ip = $m[1];
+        }
+        $ip = explode('%', $ip)[0];
+        if (filter_var($ip, FILTER_VALIDATE_IP) === false) {
+            return '';
+        }
+        $bin = inet_pton($ip);
+        if (strlen($bin) === 16 && substr($bin, 0, 12) === str_repeat("\0", 10) . "\xff\xff") {
+            $bin = substr($bin, 12);
+        }
+        return (string) inet_ntop($bin);
+    }
+
+    /** Erwartet eine Adresse aus NormalizeAddress(). */
     private function IsLocalAddress(string $ip): bool
     {
         if ($ip === '') {
             return false;
-        }
-        if (stripos($ip, '::ffff:') === 0) {
-            $ip = substr($ip, 7);
         }
         if ($ip === '::1' || strpos($ip, '127.') === 0 || stripos($ip, 'fe80:') === 0 || preg_match('/^f[cd][0-9a-f]{2}:/i', $ip)) {
             return true;
@@ -1014,39 +1204,54 @@ class RollladenZentrale extends IPSModule
         $this->AddLog('Zentrale', 'Web-Sperren aufgehoben', 'Bedienung', 'Konsole', 'erreicht', 'Sicherheit');
     }
 
-    private function HookFailed(string $ip, string $why)
+    private function HookFailed(string $ip, bool $local, string $why)
     {
         // Geräte im Heimnetz (und Symcon selbst) werden nie gesperrt, sonst sperrt man sich nach
         // einem Schlüsselwechsel mit noch offenen alten Seiten selbst aus.
-        if ($this->IsLocalAddress($ip)) {
+        if ($local) {
             usleep(200000);
             return;
         }
-        $f = $this->HookFails();
-        $e = $f[$ip] ?? ['count' => 0, 'last' => 0, 'until' => 0];
-        $e['count']++;
-        $e['last'] = time();
-        if ($e['count'] >= 5) {
-            $e['until'] = time() + 15 * 60;
-            $e['count'] = 0;
+        // Zählen unter Sperre, damit gleichzeitige Versuche alle mitzählen
+        $locked = $this->Locked('ROLZ_Hook', function () use ($ip) {
+            $now = time();
+            $f = $this->HookFails();
+            $e = $f[$ip] ?? ['count' => 0, 'last' => 0, 'until' => 0];
+            $e['count']++;
+            $e['last'] = $now;
+            $lock = $e['count'] >= 5;
+            if ($lock) {
+                $e['until'] = $now + 15 * 60;
+                $e['count'] = 0;
+            }
+            $f[$ip] = $e;
+            if (count($f) > self::MAX_HOOK_FAILS) {
+                // älteste Einträge zuerst verwerfen, laufende Sperren zuletzt
+                uasort($f, function ($a, $b) use ($now) {
+                    return [$a['until'] > $now, $a['last']] <=> [$b['until'] > $now, $b['last']];
+                });
+                $f = array_slice($f, -self::MAX_HOOK_FAILS, null, true);
+            }
+            $this->WriteAttributeString('HookFails', json_encode($f));
+            return $lock;
+        });
+        if ($locked) {
             $this->AddLog('Zentrale', 'Web-Zugriff gesperrt', '5 Fehlversuche von ' . $ip . ' (' . $why . '), Sperre 15 min', 'Webseite', 'Fehler', 'Sicherheit');
             $this->Notify('error', 'Rollladensteuerung', 'Web-Zugriff von ' . $ip . ' nach 5 Fehlversuchen gesperrt');
         }
-        $f[$ip] = $e;
-        if (count($f) > 200) {
-            $f = array_slice($f, -200, null, true);
-        }
-        $this->WriteAttributeString('HookFails', json_encode($f));
         usleep(500000);
     }
 
-    private function HookSuccess(string $ip)
+    private function HookSuccess(string $ip, bool $local)
     {
-        $f = $this->HookFails();
-        if (isset($f[$ip])) {
+        if ($local || !isset($this->HookFails()[$ip])) {
+            return;
+        }
+        $this->Locked('ROLZ_Hook', function () use ($ip) {
+            $f = $this->HookFails();
             unset($f[$ip]);
             $this->WriteAttributeString('HookFails', json_encode($f));
-        }
+        });
     }
 
     public function GetVisualizationTile()

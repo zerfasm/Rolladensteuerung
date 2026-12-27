@@ -1,4 +1,4 @@
-# Rollladensteuerung für IP-Symcon (Version 1.44)
+# Rollladensteuerung für IP-Symcon (Version 1.45)
 
 Autor: Zerfasm
 
@@ -51,6 +51,8 @@ Neu in 1.15: Das Bedienfeld rechts zeigt die gewählte Form des Rollladens (Fens
 Neu in 1.16: Fahrzeiten-Lesen für HomeMatic IP verbessert: sucht alle Kanäle des Aktors ab und versteht auch das HmIP-Format Einheit/Wert (*_UNIT / *_VALUE). Wird nichts gefunden, nennt die Meldung die vorhandenen Zeitparameter; alle Werte stehen zusätzlich im Debug-Fenster.
 
 Neu in 1.18: Rollladenpanzer in Mikes gewohnter Optik: weißer Grund mit grauen Lamellen (rgba(130,130,130,0.8), Raster 3 × 5 px).
+
+Neu in 1.45: Sicherheit verbessert. „Nur im Heimnetz erlauben“ und die Sperre nach Fehlversuchen werten Zugriffe über Symcon Connect jetzt immer als Zugriff von außen. Das Zertifikat der CCU lässt sich in der Zentrale unter „Verbindung zur CCU“ per Knopf speichern und wird dann bei jeder verschlüsselten Verbindung des Moduls geprüft. Die Formulare warnen, solange kein Zertifikat gespeichert ist oder Zugangsdaten unverschlüsselt an die CCU gehen.
 
 Neu in 1.44: Abruf der Schulferien repariert. Das Modul hat Symcon bisher eine nicht dokumentierte Option übergeben, der Abruf konnte deshalb still fehlschlagen. Klappt der Abruf über Symcon nicht, versucht das Modul einen zweiten Weg. Fehler stehen jetzt unter „Feiertage und Ferien“ und im Protokoll, bereits geladene Ferien bleiben dabei erhalten. „Ferien neu laden“ zeigt das Ergebnis sofort an. Nach dem Update und beim Wechsel des Bundeslands werden die Ferien gleich neu geladen.
 
@@ -288,10 +290,11 @@ Hier findest du es:
 - **Von unterwegs nur über Symcon Connect** (HTTPS, verschlüsselt). Die Variable „Rollladen-Übersicht“ funktioniert dort automatisch. **Port 3777 nicht im Router freigeben.**
 - **Langer Zufallsschlüssel** (256 Bit). Er steckt nur in der Variable; die Seite entfernt ihn nach dem Laden aus der Adresse. Daten und Befehle laufen danach per POST, der Schlüssel steht also nicht in Server- oder Proxy-Protokollen.
 - **Schutz vor fremden Webseiten:** Befehle nur per POST mit JSON und Prüfung der Herkunft (CSRF-Schutz).
-- **Sperre bei Fehlversuchen:** nach 5 falschen Versuchen wird eine Adresse von außerhalb des Heimnetzes für 15 Minuten gesperrt (Heimnetz-Geräte nie; Aufheben per Knopf „Web-Sperren aufheben“), mit Eintrag im Protokoll (Art „Sicherheit“) und Push-Meldung (falls „Fehler“ als Push aktiv ist).
+- **Sperre bei Fehlversuchen:** nach 5 falschen Versuchen wird eine Adresse von außerhalb des Heimnetzes für 15 Minuten gesperrt (Geräte im Heimnetz nie. Wer über Symcon Connect zugreift, gilt immer als außerhalb, auch zu Hause; Aufheben per Knopf „Web-Sperren aufheben“), mit Eintrag im Protokoll (Art „Sicherheit“) und Push-Meldung (falls „Fehler“ als Push aktiv ist).
 - **Optional Benutzer und Passwort** zusätzlich zum Schlüssel (Zentrale › Funk, Protokoll, Meldungen).
-- **Optional „Nur im Heimnetz erlauben“**: sperrt alle Zugriffe von außen, auch über Connect.
+- **Optional „Nur im Heimnetz erlauben“**: sperrt alle Zugriffe von außen und alle weitergeleiteten Zugriffe, also auch Symcon Connect. Zu Hause funktioniert die Übersicht dann nur über die Heimnetz-Adresse von Symcon.
 - **Neuen Schlüssel erzeugen**, wenn die Adresse einmal in falsche Hände geraten sein könnte. Die Variable wird automatisch umgestellt.
+- **Verbindung zur CCU:** Im HomeMatic Socket SSL einschalten, dann in der Zentrale unter „Verbindung zur CCU“ auf „Zertifikat der CCU speichern“ klicken (im Heimnetz). Das Modul vergleicht das Zertifikat ab dann bei jeder eigenen HTTPS-Verbindung. Passt es nicht, wird die Verbindung abgelehnt, es werden keine Zugangsdaten gesendet, und es gibt einen Eintrag im Protokoll. Nach einem Tausch der CCU oder ihres Zertifikats einmal neu speichern. Die Prüfung gilt für die Abfragen des Moduls (Fahrzeiten, Ist-Position), nicht für den HomeMatic Socket von Symcon selbst.
 
 ## 6. Hinweise
 

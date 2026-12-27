@@ -133,6 +133,12 @@
                 },
                 {
                     "type": "Label",
+                    "name": "CCUWarning",
+                    "caption": "",
+                    "visible": false
+                },
+                {
+                    "type": "Label",
                     "caption": "Nur bei Benutzerdefiniert: Rohwert der Positionsvariable bei ganz offen und bei ganz zu."
                 },
                 {

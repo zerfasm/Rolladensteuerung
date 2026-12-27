@@ -602,12 +602,8 @@ class Rollladen extends IPSModule
         if ($user !== '' || $pass !== '') {
             $headers .= 'Authorization: Basic ' . base64_encode($user . ':' . $pass) . "\r\n";
         }
-        $ctx = stream_context_create([
-            'http' => ['method' => 'POST', 'header' => $headers, 'content' => $xml, 'timeout' => 5, 'ignore_errors' => true],
-            'ssl'  => ['verify_peer' => false, 'verify_peer_name' => false, 'allow_self_signed' => true]
-        ]);
-        $resp = @file_get_contents($url, false, $ctx);
-        if ($resp === false) {
+        $resp = $this->PostCCU($url, $headers, $xml)['body'];
+        if ($resp === null) {
             return null;
         }
         $prev = libxml_use_internal_errors(true);
@@ -653,6 +649,93 @@ class Rollladen extends IPSModule
         return (string) $v;
     }
 
+    /**
+     * Sendet eine Anfrage an die CCU. Ist für die CCU ein Zertifikat gespeichert (Zentrale), wird es bei HTTPS schon
+     * beim Verbindungsaufbau verglichen. Passt es nicht, werden keine Zugangsdaten gesendet.
+     *
+     * @return array{body:?string,status:int,error:string}
+     */
+    private function PostCCU(string $url, string $headers, string $xml): array
+    {
+        // CCU nutzt ein selbst signiertes Zertifikat, deshalb Vergleich mit dem gespeicherten Fingerabdruck
+        $ssl = ['verify_peer' => false, 'verify_peer_name' => false, 'allow_self_signed' => true];
+        $u = parse_url($url);
+        $host = (string) ($u['host'] ?? '');
+        $port = (int) ($u['port'] ?? 0);
+        $controller = $this->ReadPropertyInteger('ControllerID');
+        $fp = ($u['scheme'] ?? '') === 'https' && $this->ControllerOk() ? ROLZ_GetCCUFingerprint($controller, $host, $port) : '';
+        if ($fp !== '') {
+            $ssl['peer_fingerprint'] = ['sha256' => $fp];
+        }
+        $ctx = stream_context_create([
+            'http' => ['method' => 'POST', 'header' => $headers, 'content' => $xml, 'timeout' => 5, 'ignore_errors' => true],
+            'ssl'  => $ssl
+        ]);
+        $warnings = '';
+        set_error_handler(function ($no, $str) use (&$warnings) {
+            $warnings .= $str . "\n";
+            return true;
+        });
+        try {
+            $resp = file_get_contents($url, false, $ctx);
+        } finally {
+            restore_error_handler();
+        }
+        if ($resp === false) {
+            if ($fp !== '' && stripos($warnings, 'fingerprint') !== false) {
+                ROLZ_ReportCCUCertificate($controller, $host, $port);
+                return ['body' => null, 'status' => 0, 'error' => 'Verbindung zur CCU abgelehnt, das Zertifikat passt nicht zum gespeicherten (siehe Zentrale, „Verbindung zur CCU“)'];
+            }
+            return ['body' => null, 'status' => 0, 'error' => 'Verbindung zur CCU fehlgeschlagen (' . $url . ')'];
+        }
+        $status = isset($http_response_header[0]) && preg_match('/\s(\d{3})\s/', $http_response_header[0], $m) ? (int) $m[1] : 200;
+        return ['body' => $resp, 'status' => $status, 'error' => ''];
+    }
+
+    /** CCU-Verbindung dieses Rollladens als JSON {host, port, ssl, auth}, '' ohne HomeMatic-Aktor. Ohne Zugangsdaten. */
+    public function GetCCUEndpoint(): string
+    {
+        $levelID = $this->ReadPropertyInteger('LevelVariable');
+        $device = $this->VarOk($levelID) ? IPS_GetParent($levelID) : 0;
+        if (!$this->IsHomeMatic($device)) {
+            return '';
+        }
+        $socket = IPS_GetInstance($device)['ConnectionID'] ?? 0;
+        if ($socket <= 0) {
+            return '';
+        }
+        $protocol = (int) $this->ConfigValue(json_decode(IPS_GetConfiguration($device), true) ?: [], ['Protocol']);
+        $sock = json_decode(IPS_GetConfiguration($socket), true) ?: [];
+        $host = (string) $this->ConfigValue($sock, ['Host', 'IPAddress', 'IP']);
+        if ($host === '') {
+            return '';
+        }
+        $ssl = (bool) $this->ConfigValue($sock, ['UseSSL', 'SSL']);
+        $ports = [0 => [2001, 42001], 1 => [2000, 42000], 2 => [2010, 42010]][$protocol] ?? [2001, 42001];
+        return (string) json_encode([
+            'host' => $host,
+            'port' => $ports[$ssl ? 1 : 0],
+            'ssl'  => $ssl,
+            'auth' => (string) $this->ConfigValue($sock, ['Username', 'User']) !== '' || (string) $this->ConfigValue($sock, ['Password']) !== ''
+        ]);
+    }
+
+    /** Warnung zur CCU-Verbindung für das Formular, '' wenn alles in Ordnung ist. */
+    private function CCUWarning(): string
+    {
+        $e = json_decode($this->GetCCUEndpoint(), true);
+        if (!is_array($e)) {
+            return '';
+        }
+        if (!$e['ssl']) {
+            return $e['auth'] ? 'Warnung: Benutzer und Passwort der CCU werden unverschlüsselt (HTTP) gesendet. Bitte im HomeMatic Socket SSL einschalten.' : '';
+        }
+        if ($this->ControllerOk() && ROLZ_GetCCUFingerprint($this->ReadPropertyInteger('ControllerID'), $e['host'], $e['port']) !== '') {
+            return '';
+        }
+        return 'Warnung: Das Zertifikat der CCU wird nicht geprüft. In der Rollladen-Zentrale unter „Verbindung zur CCU“ auf „Zertifikat der CCU speichern“ klicken.';
+    }
+
     private function ConfigValue(array $conf, array $names)
     {
         foreach ($names as $n) {
@@ -677,16 +760,12 @@ class Rollladen extends IPSModule
         if ($user !== '' || $pass !== '') {
             $headers .= 'Authorization: Basic ' . base64_encode($user . ':' . $pass) . "\r\n";
         }
-        $ctx = stream_context_create([
-            'http' => ['method' => 'POST', 'header' => $headers, 'content' => $xml, 'timeout' => 5, 'ignore_errors' => true],
-            // CCU nutzt ein selbst signiertes Zertifikat
-            'ssl'  => ['verify_peer' => false, 'verify_peer_name' => false, 'allow_self_signed' => true]
-        ]);
-        $resp = @file_get_contents($url, false, $ctx);
-        if ($resp === false) {
-            return ['__error' => 'Verbindung zur CCU fehlgeschlagen (' . $url . ')'];
+        $answer = $this->PostCCU($url, $headers, $xml);
+        $resp = $answer['body'];
+        if ($resp === null) {
+            return ['__error' => $answer['error']];
         }
-        $status = isset($http_response_header[0]) && preg_match('/\s(\d{3})\s/', $http_response_header[0], $m) ? (int) $m[1] : 200;
+        $status = $answer['status'];
         if ($status !== 200) {
             return ['__error' => 'CCU antwortet mit HTTP ' . $status . ($status === 401 ? ' (Benutzer/Passwort im Socket prüfen)' : '')];
         }
@@ -985,6 +1064,10 @@ class Rollladen extends IPSModule
                 $n = $el['name'] ?? '';
                 if (($n === 'TravelUp' || $n === 'TravelDown') && $this->ReadPropertyFloat($n) <= 0) {
                     $el['value'] = $this->TravelSeconds($n === 'TravelUp');
+                }
+                if ($n === 'CCUWarning') {
+                    $el['caption'] = $this->CCUWarning();
+                    $el['visible'] = $el['caption'] !== '';
                 }
                 foreach (['items'] as $k) {
                     if (isset($el[$k]) && is_array($el[$k])) {
