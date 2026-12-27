@@ -346,6 +346,10 @@
                     "caption": "Haltezeit nach Ende der Warnung",
                     "suffix": " min",
                     "minimum": 0
+                },
+                {
+                    "type": "Label",
+                    "caption": "„Sturm ab Wert“ gilt für Warnstufen. DWD-Stufe 1 ist nur eine Windwarnung (ab 50 km/h), Stufe 2 sind Sturmböen (ab 65 km/h), Stufe 3 orkanartige Böen (ab 105 km/h). Eine Ja/Nein-Variable löst immer bei „Ja“ aus. Es genügt, wenn Warnung oder Wind die Schwelle erreicht."
                 }
             ]
         },

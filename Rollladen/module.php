@@ -1111,9 +1111,9 @@ class Rollladen extends IPSModule
             return [$t, $r, $safe];
         }
         $pos = $this->CurrentPosition();
-        // Ausnahme (1.39): hat das Modul ihn wegen Abwesenheit/Alarm selbst ganz geschlossen, fährt er nach der Rückkehr wieder hoch
-        $byAbsence = in_array($this->ReadAttributeString('ClosedFor'), ['Abwesenheit', 'Alarmanlage scharf', 'Einbruchalarm: alle schließen'], true);
-        if ($pos !== null && $pos <= 2 && $t > $pos + 1 && !$byAbsence) {
+        // Ausnahme (1.39, Sturm ab 1.46): hat das Modul ihn wegen Abwesenheit, Alarm oder Sturm selbst ganz geschlossen, fährt er danach wieder hoch
+        $byModule = in_array($this->ReadAttributeString('ClosedFor'), ['Abwesenheit', 'Alarmanlage scharf', 'Einbruchalarm: alle schließen', 'Sturm'], true);
+        if ($pos !== null && $pos <= 2 && $t > $pos + 1 && !$byModule) {
             return [null, 'Frostschutz: bleibt unten (könnte festgefroren sein)', false];
         }
         $fp = max(0, min(100, $this->ReadPropertyInteger('FrostPosition')));
@@ -1776,7 +1776,7 @@ class Rollladen extends IPSModule
         $this->SetTimerInterval('MoveCheck', ($duration + 10) * 1000);
         $this->SetStatusText($reason);
 
-        // merken, warum das Modul ganz geschlossen hat (Frostschutz-Ausnahme nach Abwesenheit, 1.39)
+        // merken, warum das Modul ganz geschlossen hat (Frostschutz-Ausnahme nach Abwesenheit, Alarm, Sturm)
         $this->WriteAttributeString('ClosedFor', $target <= 2 ? $reason : '');
         $kind = in_array($reason, ['Feueralarm', 'Einbruchalarm: alle hoch', 'Einbruchalarm: alle schließen', 'Sturm', 'Aussperrschutz'], true) ? 'Sicherheit' : 'Fahrten';
         $this->Log('fährt auf ' . $target . ' %', $reason, $source, 'gesendet', $kind);

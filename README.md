@@ -1,4 +1,4 @@
-# Rollladensteuerung für IP-Symcon (Version 1.45)
+# Rollladensteuerung für IP-Symcon (Version 1.46)
 
 Autor: Zerfasm
 
@@ -53,6 +53,8 @@ Neu in 1.16: Fahrzeiten-Lesen für HomeMatic IP verbessert: sucht alle Kanäle d
 Neu in 1.18: Rollladenpanzer in Mikes gewohnter Optik: weißer Grund mit grauen Lamellen (rgba(130,130,130,0.8), Raster 3 × 5 px).
 
 Neu in 1.45: Sicherheit verbessert. „Nur im Heimnetz erlauben“ und die Sperre nach Fehlversuchen werten Zugriffe über Symcon Connect jetzt immer als Zugriff von außen. Das Zertifikat der CCU lässt sich in der Zentrale unter „Verbindung zur CCU“ per Knopf speichern und wird dann bei jeder verschlüsselten Verbindung des Moduls geprüft. Die Formulare warnen, solange kein Zertifikat gespeichert ist oder Zugangsdaten unverschlüsselt an die CCU gehen.
+
+Neu in 1.46: Sturmschutz und Meldungen. Neue Vorgaben: „Sturm ab Wert“ 2, Wind ab 90 km/h (bestehende Einstellungen bitte prüfen). Eine Ja/Nein-Variable löst immer bei „Ja“ aus. Protokoll und Meldung nennen den Auslöser. Scheitert eine Benachrichtigung, steht das im Protokoll und sie wird bis zu dreimal im Abstand von 1 Minute wiederholt; die Testnachricht zeigt den Fehler an. Nach einem Sturm fahren die Rollläden auch bei Frost wieder hoch.
 
 Neu in 1.44: Abruf der Schulferien repariert. Das Modul hat Symcon bisher eine nicht dokumentierte Option übergeben, der Abruf konnte deshalb still fehlschlagen. Klappt der Abruf über Symcon nicht, versucht das Modul einen zweiten Weg. Fehler stehen jetzt unter „Feiertage und Ferien“ und im Protokoll, bereits geladene Ferien bleiben dabei erhalten. „Ferien neu laden“ zeigt das Ergebnis sofort an. Nach dem Update und beim Wechsel des Bundeslands werden die Ferien gleich neu geladen.
 
@@ -169,7 +171,7 @@ Voraussetzung: IP-Symcon ab 7.1 (Kachel-Visualisierung mit HTML-SDK), getestet f
    - **Sonne:** leer lassen, dann wird der Sonnenstand aus dem Location-Modul berechnet. Alternativ eigene Azimut-/Höhenvariablen.
    - **Beschattung, Hitze, Frost:** Lux-Schwellen, Verzögerungen, Außentemperatur, Hitzeschwelle, Frostschwelle.
    - **Anwesenheit und Alarmanlage:** frei wählbare Variablen (Bool oder Zahl, Wert > 0 = aktiv, invertierbar).
-   - **Sturm:** DWD-Warnvariable mit Schwelle (z. B. Warnstufe ≥ 2) und optional Windmesser in km/h.
+   - **Sturm:** DWD-Warnvariable mit Schwelle (Vorgabe: ab Stufe 2) und optional Windmesser in km/h (Vorgabe: ab 90).
    - **Feiertage, Ferien:** Bundesland (Standard Rheinland-Pfalz), zusätzliche freie Tage, Schulferien online, eigene Ferienliste.
    - **Funk, Protokoll, Meldungen:** Staffelung in Sekunden, Duty-Cycle-Variable der CCU, Protokollgröße, Benachrichtigung über Push, Telegram oder beides (mit Testknopf).
 3. Unter der Zentrale entstehen zwei **Wochenpläne** (Normal, Feiertag). Doppelklick öffnet den Wochenplan-Editor.
@@ -244,7 +246,7 @@ Die erste zutreffende Regel von oben gewinnt. Gefahren wird nur, wenn sich das Z
 9. **Hitzeschutz / Beschattung** → Hitze- bzw. Beschattungsposition
 10. **Tag** → Tagposition
 
-Zum Schluss **Frostschutz** (Schalter an, Außentemperatur ≤ Frostgrenze): Schließen nur bis zur Frost-Position (außer Abwesenheit, Alarm scharf, Einbruchalarm), unten stehende Rollläden fahren nicht hoch (außer Feueralarm, Sturm).
+Zum Schluss **Frostschutz** (Schalter an, Außentemperatur ≤ Frostgrenze): Schließen nur bis zur Frost-Position (außer Abwesenheit, Alarm scharf, Einbruchalarm), unten stehende Rollläden fahren nicht hoch (außer Feueralarm, Sturm oder wenn das Modul sie wegen Abwesenheit, Alarm oder Sturm selbst geschlossen hat).
 
 Danach zwei Begrenzungen, die nur nach oben korrigieren:
 

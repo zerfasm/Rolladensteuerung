@@ -29,6 +29,10 @@ class RollladenZentrale extends IPSModule
     /** Höchstzahl gespeicherter Absender mit Fehlversuchen */
     private const MAX_HOOK_FAILS = 200;
 
+    /** Gescheiterte Benachrichtigungen: Zahl der Wiederholungen und Abstand in Sekunden (1.46) */
+    private const NOTIFY_RETRIES = 3;
+    private const NOTIFY_RETRY_SECONDS = 60;
+
     public function Create()
     {
         parent::Create();
@@ -77,9 +81,9 @@ class RollladenZentrale extends IPSModule
 
         // Sturm
         $this->RegisterPropertyInteger('StormVariable', 0);
-        $this->RegisterPropertyFloat('StormThreshold', 1);
+        $this->RegisterPropertyFloat('StormThreshold', 2);
         $this->RegisterPropertyInteger('WindVariable', 0);
-        $this->RegisterPropertyFloat('WindThreshold', 60);
+        $this->RegisterPropertyFloat('WindThreshold', 90);
         $this->RegisterPropertyInteger('StormHold', 30);
 
         // Kalender
@@ -147,7 +151,10 @@ class RollladenZentrale extends IPSModule
         // 1.45: gespeicherte Zertifikate der CCU, "host:port" => {fp, at, bad}
         $this->RegisterAttributeString('CCUCerts', '{}');
 
+        $this->RegisterAttributeString('NotifyQueue', '[]'); // 1.46: gescheiterte Benachrichtigungen
+
         $this->RegisterTimer('Update', 0, 'ROLZ_Update($_IPS[\'TARGET\']);');
+        $this->RegisterTimer('NotifyRetry', 0, 'ROLZ_RetryNotifications($_IPS[\'TARGET\']);');
 
         if (method_exists($this, 'SetVisualizationType')) {
             $this->SetVisualizationType(1);
@@ -159,6 +166,7 @@ class RollladenZentrale extends IPSModule
         parent::ApplyChanges();
 
         $this->RegisterAllProfiles();
+        $this->SetTimerInterval('NotifyRetry', $this->ReadAttributeString('NotifyQueue') !== '[]' ? self::NOTIFY_RETRY_SECONDS * 1000 : 0);
 
         $this->RegisterVariableBoolean('Automatik', 'Automatik', 'ROL.Switch', 10);
         $this->RegisterVariableInteger('Zentral', 'Alle Rollläden', 'ROL.Central', 20);
@@ -455,51 +463,121 @@ class RollladenZentrale extends IPSModule
         $this->SendNotification($Title, $Text);
     }
 
-    /** Testnachricht über den gewählten Meldeweg (Knopf im Formular). */
+    /** Testnachricht über den gewählten Meldeweg (Knopf im Formular). Wird nicht wiederholt. */
     public function TestNotify(): string
     {
-        $r = $this->SendNotification('Rollladensteuerung', 'Testnachricht: Benachrichtigung funktioniert.');
+        $r = $this->SendNotification('Rollladensteuerung', 'Testnachricht: Benachrichtigung funktioniert.', false);
         return $r === '' ? 'Testnachricht gesendet.' : 'Fehler: ' . $r;
     }
 
-    /** Sendet über Push, Telegram oder beides. Liefert '' oder Fehlertext. */
-    private function SendNotification(string $Title, string $Text): string
+    /** Sendet über Push, Telegram oder beides. Liefert '' oder Fehlertext. Gescheiterte Meldungen werden wiederholt (1.46). */
+    private function SendNotification(string $Title, string $Text, bool $Retry = true): string
     {
         $channel = $this->ReadPropertyInteger('NotifyChannel');
-        $errors = [];
-        if ($channel === 0 || $channel === 2) {
-            $e = $this->SendPush($Title, $Text);
-            if ($e !== '') {
-                $errors[] = 'Push: ' . $e;
-            }
-        }
-        if ($channel === 1 || $channel === 2) {
-            $e = $this->SendTelegram($Title, $Text);
-            if ($e !== '') {
-                $errors[] = 'Telegram: ' . $e;
-            }
-        }
-        if ($errors) {
-            $msg = implode('; ', $errors);
-            $this->SendDebug('Benachrichtigung', $msg, 0);
-            $this->WriteLog(0, 'Zentrale', 'Benachrichtigung fehlgeschlagen', $msg, 'Zentrale', 'Fehler', 'Fehler');
-            return $msg;
-        }
-        return '';
+        return $this->Deliver([
+            'title' => $Title,
+            'text'  => $Text,
+            'push'  => $channel === 0 || $channel === 2,
+            'tg'    => $channel === 1 || $channel === 2,
+            'chats' => null, // null = alle eingetragenen Chat-IDs
+            'try'   => 0,
+            'at'    => time()
+        ], $Retry);
     }
 
-    /** Telegram-Bot: Nachricht an eine oder mehrere Chat-IDs (durch Komma getrennt). */
-    private function SendTelegram(string $Title, string $Text): string
+    /** Ein Sendeversuch. Was scheitert und wiederholbar ist, kommt in die Warteschlange. Liefert '' oder Fehlertext. */
+    private function Deliver(array $m, bool $retry): string
+    {
+        $errors = [];
+        $open = ['push' => false, 'tg' => false, 'chats' => null];
+        if ($m['push']) {
+            [$e, $again] = $this->SendPush($m['title'], $m['text']);
+            if ($e !== '') {
+                $errors[] = 'Push: ' . $e;
+                $open['push'] = $again;
+            }
+        }
+        if ($m['tg']) {
+            [$e, $chats] = $this->SendTelegram($m['title'], $m['text'], $m['chats']);
+            if ($e !== '') {
+                $errors[] = 'Telegram: ' . $e;
+                $open['tg'] = $chats !== [];
+                $open['chats'] = $chats;
+            }
+        }
+        $name = '„' . $m['title'] . '“';
+        if (!$errors) {
+            if ($m['try'] > 0) {
+                $this->WriteLog(0, 'Zentrale', 'Benachrichtigung gesendet', $name . ' nach ' . $m['try'] . '. Wiederholung', 'Zentrale', 'erreicht', 'Fehler');
+            }
+            return '';
+        }
+        $msg = implode('; ', $errors);
+        $again = $retry && ($open['push'] || $open['tg']) && $m['try'] < self::NOTIFY_RETRIES;
+        $this->SendDebug('Benachrichtigung', $msg, 0);
+        $this->WriteLog(0, 'Zentrale', 'Benachrichtigung fehlgeschlagen', $name . ': ' . $msg . ($again ? ' (neuer Versuch in 1 min)' : ''), 'Zentrale', 'Fehler', 'Fehler');
+        if ($again) {
+            $m = array_merge($m, $open);
+            $m['try']++;
+            $this->ChangeNotifyQueue(function (array $q) use ($m): array {
+                $q[] = $m;
+                return array_slice($q, -20);
+            });
+            $this->SetTimerInterval('NotifyRetry', self::NOTIFY_RETRY_SECONDS * 1000);
+        }
+        return $msg;
+    }
+
+    /** Timer: gescheiterte Benachrichtigungen erneut senden. */
+    public function RetryNotifications()
+    {
+        $this->SetTimerInterval('NotifyRetry', 0);
+        $due = [];
+        $this->ChangeNotifyQueue(function (array $q) use (&$due): array {
+            $due = $q;
+            return [];
+        });
+        foreach ($due as $m) {
+            if (time() - (int) $m['at'] > 900) {
+                // z. B. nach einem längeren Neustart: veraltete Meldungen nicht mehr senden
+                $this->WriteLog(0, 'Zentrale', 'Benachrichtigung verworfen', '„' . $m['title'] . '“ ist älter als 15 min', 'Zentrale', 'Fehler', 'Fehler');
+                continue;
+            }
+            $this->Deliver($m, true);
+        }
+    }
+
+    /** Warteschlange unter eigener Sperre ändern (Meldungen entstehen auch parallel in mehreren Rollläden). */
+    private function ChangeNotifyQueue(callable $fn): void
+    {
+        $sem = 'ROLZ_Notify_' . $this->InstanceID;
+        $got = IPS_SemaphoreEnter($sem, 5000);
+        try {
+            $q = json_decode($this->ReadAttributeString('NotifyQueue'), true);
+            $this->WriteAttributeString('NotifyQueue', json_encode($fn(is_array($q) ? $q : [])));
+        } finally {
+            if ($got) {
+                IPS_SemaphoreLeave($sem);
+            }
+        }
+    }
+
+    /**
+     * Telegram-Bot: Nachricht an eine oder mehrere Chat-IDs (durch Komma getrennt).
+     * @return array [string Fehlertext, array Chat-IDs, bei denen ein neuer Versuch sinnvoll ist]
+     */
+    private function SendTelegram(string $Title, string $Text, ?array $only = null): array
     {
         $token = trim($this->ReadPropertyString('TelegramToken'));
-        $chats = preg_split('/[\s,;]+/', trim($this->ReadPropertyString('TelegramChatID')), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+        $chats = $only ?? (preg_split('/[\s,;]+/', trim($this->ReadPropertyString('TelegramChatID')), -1, PREG_SPLIT_NO_EMPTY) ?: []);
         if ($token === '' || !$chats) {
-            return 'Bot-Token oder Chat-ID fehlt';
+            return ['Bot-Token oder Chat-ID fehlt', []];
         }
         if (!preg_match('/^\d+:[A-Za-z0-9_-]{20,}$/', $token)) {
-            return 'Bot-Token hat ein ungültiges Format';
+            return ['Bot-Token hat ein ungültiges Format', []];
         }
         $errors = [];
+        $again = [];
         foreach ($chats as $chat) {
             if (!preg_match('/^-?\d+$/', $chat) && !preg_match('/^@[A-Za-z0-9_]{5,}$/', $chat)) {
                 $errors[] = 'ungültige Chat-ID ' . $chat;
@@ -515,32 +593,48 @@ class RollladenZentrale extends IPSModule
             $j = is_string($resp) ? json_decode($resp, true) : null;
             if (!is_array($j)) {
                 $errors[] = 'keine Verbindung zu api.telegram.org';
+                $again[] = $chat;
             } elseif (empty($j['ok'])) {
                 $errors[] = 'Chat ' . $chat . ': ' . ($j['description'] ?? 'abgelehnt');
+                $code = (int) ($j['error_code'] ?? 0);
+                if ($code === 429 || $code >= 500) {
+                    $again[] = $chat;
+                }
             }
         }
-        return implode('; ', $errors);
+        return [implode('; ', $errors), $again];
     }
 
-    /** Push über die Visualisierung (Kachel-Visu oder WebFront). */
-    private function SendPush(string $Title, string $Text): string
+    /**
+     * Push über die Visualisierung (Kachel-Visu oder WebFront).
+     * @return array [string Fehlertext, bool neuer Versuch sinnvoll]
+     */
+    private function SendPush(string $Title, string $Text): array
     {
         $id = $this->ReadPropertyInteger('NotifyInstance');
         if ($id <= 1 || !@IPS_InstanceExists($id)) {
-            return 'keine Visualisierung gewählt';
+            return ['keine Visualisierung gewählt', false];
         }
+        // Symcon erlaubt höchstens 32 Zeichen im Titel und 256 im Text
+        $Title = mb_substr($Title, 0, 32);
+        $Text = mb_substr($Text, 0, 256);
         try {
+            error_clear_last();
             if (function_exists('VISU_PostNotification')) {
-                @VISU_PostNotification($id, $Title, $Text, 'Warning', $this->InstanceID);
-                return '';
+                $r = @VISU_PostNotification($id, $Title, $Text, 'Warning', $this->InstanceID);
+            } elseif (function_exists('WFC_PushNotification')) {
+                $r = @WFC_PushNotification($id, $Title, $Text, '', 0);
+            } else {
+                return ['keine Push-Funktion verfügbar', false];
             }
-            if (function_exists('WFC_PushNotification')) {
-                @WFC_PushNotification($id, $Title, $Text, '', 0);
-                return '';
+            if ($r === false) {
+                // bis 1.45 wurde dieser Fehler verschwiegen
+                $why = trim(strip_tags(error_get_last()['message'] ?? ''));
+                return ['von Symcon nicht gesendet' . ($why !== '' ? ' (' . $why . ')' : ''), true];
             }
-            return 'keine Push-Funktion verfügbar';
+            return ['', false];
         } catch (Throwable $e) {
-            return $e->getMessage();
+            return [$e->getMessage(), true];
         }
     }
 
@@ -1540,23 +1634,30 @@ class RollladenZentrale extends IPSModule
 
     private function ComputeStorm(int $now, array $old): bool
     {
-        $warn = $this->ReadNumber($this->ReadPropertyInteger('StormVariable'));
+        $warnID = $this->ReadPropertyInteger('StormVariable');
+        $warn = $this->ReadNumber($warnID);
         $wind = $this->ReadNumber($this->ReadPropertyInteger('WindVariable'));
-        $active = ($warn !== null && $warn >= $this->ReadPropertyFloat('StormThreshold'))
-            || ($wind !== null && $wind >= $this->ReadPropertyFloat('WindThreshold'));
+        // 1.46: Ja/Nein-Variable löst bei „Ja“ aus, der Schwellwert gilt nur für Warnstufen
+        $warnBool = $warn !== null && IPS_GetVariable($warnID)['VariableType'] === 0;
+        $byWarn = $warn !== null && ($warnBool ? $warn > 0 : $warn >= $this->ReadPropertyFloat('StormThreshold'));
+        $byWind = $wind !== null && $wind >= $this->ReadPropertyFloat('WindThreshold');
+        $active = $byWarn || $byWind;
         $until = $this->ReadAttributeInteger('StormUntil');
         if ($active) {
             $this->WriteAttrInt('StormUntil', $now + $this->ReadPropertyInteger('StormHold') * 60);
             if (empty($old['stormRaw'])) {
                 $txt = [];
                 if ($warn !== null) {
-                    $txt[] = 'DWD-Warnung ' . $warn;
+                    $txt[] = $warnBool ? 'Warnung ' . ($warn > 0 ? 'ja' : 'nein') : 'DWD-Stufe ' . $warn;
                 }
                 if ($wind !== null) {
                     $txt[] = 'Wind ' . round($wind) . ' km/h';
                 }
-                $this->AddLog('Zentrale', 'Sturmwarnung', implode(', ', $txt), 'Zentrale', 'erreicht', 'Sicherheit');
-                $this->Notify('storm', 'Sturm', 'Sturmwarnung: Rollläden fahren in Sturmposition.');
+                $by = $byWarn && $byWind ? 'Warnung und Wind' : ($byWarn ? 'Warnung' : 'Wind');
+                $info = implode(', ', $txt) . ' (Auslöser: ' . $by . ')';
+                $this->AddLog('Zentrale', 'Sturmwarnung', $info, 'Zentrale', 'erreicht', 'Sicherheit');
+                $this->Notify('storm', 'Sturm', 'Sturmwarnung: ' . $info . '. '
+                    . ($this->GetValue('Sturmschutz') ? 'Rollläden fahren in Sturmposition.' : 'Sturmschutz ist aus, Rollläden fahren nicht.'));
             }
             return true;
         }
