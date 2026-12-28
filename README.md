@@ -1,4 +1,4 @@
-# Rollladensteuerung für IP-Symcon (Version 1.47)
+# Rollladensteuerung für IP-Symcon (Version 1.48)
 
 Autor: Zerfasm
 
@@ -57,6 +57,8 @@ Neu in 1.45: Sicherheit verbessert. „Nur im Heimnetz erlauben“ und die Sperr
 Neu in 1.46: Sturmschutz und Meldungen. Neue Vorgaben: „Sturm ab Wert“ 2, Wind ab 90 km/h (bestehende Einstellungen bitte prüfen). Eine Ja/Nein-Variable löst immer bei „Ja“ aus. Protokoll und Meldung nennen den Auslöser. Scheitert eine Benachrichtigung, steht das im Protokoll und sie wird bis zu dreimal im Abstand von 1 Minute wiederholt; die Testnachricht zeigt den Fehler an. Nach einem Sturm fahren die Rollläden auch bei Frost wieder hoch.
 
 Neu in 1.47: Kachel der Zentrale aufgeräumt. Lange Schalternamen wie „Weihnachtsbeleuchtung“ überlappen nicht mehr. Die Rollläden nutzen die freie Breite, und Kacheln mit langem Namen werden automatisch breiter. Der Status in der Kachel darf umbrechen und wird nicht mehr nach einer Zeile abgeschnitten.
+
+Neu in 1.48: Die Rollladen-Kacheln in der Zentrale sehen wieder aus wie in 1.46 (gleiche Breite, einzeiliger Status). Aus 1.47 bleibt nur die behobene Überlappung bei den Schaltern.
 
 Neu in 1.44: Abruf der Schulferien repariert. Das Modul hat Symcon bisher eine nicht dokumentierte Option übergeben, der Abruf konnte deshalb still fehlschlagen. Klappt der Abruf über Symcon nicht, versucht das Modul einen zweiten Weg. Fehler stehen jetzt unter „Feiertage und Ferien“ und im Protokoll, bereits geladene Ferien bleiben dabei erhalten. „Ferien neu laden“ zeigt das Ergebnis sofort an. Nach dem Update und beim Wechsel des Bundeslands werden die Ferien gleich neu geladen.
 

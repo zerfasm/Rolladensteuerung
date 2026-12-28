@@ -6,14 +6,11 @@
   .z-main { display: flex; flex-wrap: wrap; gap: 12px; }
   .z-left { flex: 999 1 420px; min-width: 0; display: flex; flex-direction: column; gap: 12px; }
   .z-right { flex: 1 1 260px; display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 12px; background: rgba(127,127,127,0.1); }
-  .z-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(56px, 1fr)); gap: 10px; align-items: start; }
+  .z-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(56px, 1fr)); gap: 10px; align-items: start; }
   .z-grid .z-card { grid-column: span 2; }
   .z-card .nm { white-space: nowrap; }
   .z-card .nm > span:first-child { overflow: hidden; text-overflow: ellipsis; }
   .z-card[data-shape="gross"] { grid-column: span 3; }
-  .z-grid .z-card.wide { grid-column: span 3; }
-  .z-grid .z-card.wide[data-shape="gross"] { grid-column: span 4; }
-  .z-card .z-small { white-space: normal; overflow-wrap: anywhere; line-height: 1.35; min-height: 2.7em; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
   .z-dwin { display: flex; justify-content: center; }
   .z-dwin .z-win { width: 100%; height: 120px; box-sizing: border-box; }
   .z-dwin[data-shape="gross"] .z-win { height: 110px; }
@@ -239,7 +236,7 @@
     return '<span class="nm"><span>' + esc(d.name) + '</span><span class="z-dot ' + dot + '"></span></span>' +
       '<span class="z-win' + (d.window === 2 ? ' door' : '') + '"><span class="z-cover" id="cov-' + d.id + '" style="height:' + (100 - d.shown) + '%"></span></span>' +
       '<span><b id="pos-' + d.id + '">' + Math.round(d.shown) + ' %</b></span>' +
-      '<span class="z-small">' + esc(motion + d.status).replace(/Weihnachtsbeleuchtung/g, 'Weihnachts&shy;beleuchtung') + '</span>';
+      '<span class="z-small">' + esc(motion + d.status) + '</span>';
   }
 
   function renderGrid() {
@@ -248,21 +245,6 @@
       h += '<button class="z-card' + (id === sel ? ' sel' : '') + '" id="card-' + id + '" data-id="' + id + '" data-shape="' + esc(shutters[id].shape || 'normal') + '" title="' + esc(shutters[id].name) + '">' + cardHtml(shutters[id]) + '</button>';
     });
     g.innerHTML = h;
-    fitCards();
-  }
-
-  // Kacheln, deren Name nicht ganz hineinpasst, bekommen eine Spalte mehr
-  function fitCards() {
-    var g = document.getElementById('grid'), cards = [].slice.call(g.querySelectorAll('.z-card')), cols = 0;
-    cards.forEach(function (c) { c.classList.remove('wide'); });
-    // breitere Kacheln machen die übrigen schmaler, deshalb nachprüfen, bis alles passt
-    for (var i = 0; i < 6; i++) {
-      var cut = cards.filter(function (c) { var n = c.querySelector('.nm > span'); return !c.classList.contains('wide') && n.scrollWidth > n.clientWidth; });
-      if (!cut.length) { break; }
-      cut.forEach(function (c) { c.classList.add('wide'); });
-    }
-    cards.forEach(function (c) { cols += 2 + (c.getAttribute('data-shape') === 'gross' ? 1 : 0) + (c.classList.contains('wide') ? 1 : 0); });
-    g.style.maxWidth = (cols * 110) + 'px'; // wenige Rollläden nicht über die ganze Breite ziehen
   }
 
   function renderCard(id) {
@@ -311,10 +293,7 @@
     win.style.width = Math.round(w) + 'px';
     win.style.height = Math.round(w / r) + 'px';
   }
-  function fitAll() { fitCards(); fitDetail(); }
-  window.addEventListener('resize', fitAll);
-  if (window.ResizeObserver) { new ResizeObserver(fitAll).observe(document.querySelector('.z-left')); }
-  if (document.fonts && document.fonts.ready) { document.fonts.ready.then(fitAll); }
+  window.addEventListener('resize', fitDetail);
 
   function renderInfo(info) {
     var h = '';
