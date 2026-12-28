@@ -1,4 +1,4 @@
-# Rollladensteuerung für IP-Symcon (Version 1.46)
+# Rollladensteuerung für IP-Symcon (Version 1.47)
 
 Autor: Zerfasm
 
@@ -55,6 +55,8 @@ Neu in 1.18: Rollladenpanzer in Mikes gewohnter Optik: weißer Grund mit grauen 
 Neu in 1.45: Sicherheit verbessert. „Nur im Heimnetz erlauben“ und die Sperre nach Fehlversuchen werten Zugriffe über Symcon Connect jetzt immer als Zugriff von außen. Das Zertifikat der CCU lässt sich in der Zentrale unter „Verbindung zur CCU“ per Knopf speichern und wird dann bei jeder verschlüsselten Verbindung des Moduls geprüft. Die Formulare warnen, solange kein Zertifikat gespeichert ist oder Zugangsdaten unverschlüsselt an die CCU gehen.
 
 Neu in 1.46: Sturmschutz und Meldungen. Neue Vorgaben: „Sturm ab Wert“ 2, Wind ab 90 km/h (bestehende Einstellungen bitte prüfen). Eine Ja/Nein-Variable löst immer bei „Ja“ aus. Protokoll und Meldung nennen den Auslöser. Scheitert eine Benachrichtigung, steht das im Protokoll und sie wird bis zu dreimal im Abstand von 1 Minute wiederholt; die Testnachricht zeigt den Fehler an. Nach einem Sturm fahren die Rollläden auch bei Frost wieder hoch.
+
+Neu in 1.47: Kachel der Zentrale aufgeräumt. Lange Schalternamen wie „Weihnachtsbeleuchtung“ überlappen nicht mehr. Die Rollläden nutzen die freie Breite, und Kacheln mit langem Namen werden automatisch breiter. Der Status in der Kachel darf umbrechen und wird nicht mehr nach einer Zeile abgeschnitten.
 
 Neu in 1.44: Abruf der Schulferien repariert. Das Modul hat Symcon bisher eine nicht dokumentierte Option übergeben, der Abruf konnte deshalb still fehlschlagen. Klappt der Abruf über Symcon nicht, versucht das Modul einen zweiten Weg. Fehler stehen jetzt unter „Feiertage und Ferien“ und im Protokoll, bereits geladene Ferien bleiben dabei erhalten. „Ferien neu laden“ zeigt das Ergebnis sofort an. Nach dem Update und beim Wechsel des Bundeslands werden die Ferien gleich neu geladen.
 

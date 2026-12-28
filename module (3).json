@@ -1,0 +1,12 @@
+{
+    "id": "{49472F3D-B280-4AC3-8AD8-AEFF569916AA}",
+    "name": "RollladenZentrale",
+    "type": 3,
+    "vendor": "Rollladensteuerung",
+    "aliases": ["Rollladen-Zentrale"],
+    "parentRequirements": [],
+    "childRequirements": [],
+    "implemented": [],
+    "prefix": "ROLZ",
+    "url": ""
+}
