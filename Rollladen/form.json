@@ -717,6 +717,11 @@
                 },
                 {
                     "type": "Button",
+                    "caption": "Nach Plan",
+                    "onClick": "$r = ROL_DriveToPlan($id); if ($r !== '') { echo 'Nicht gefahren: ' . $r; }"
+                },
+                {
+                    "type": "Button",
                     "caption": "Jetzt auswerten",
                     "onClick": "ROL_Evaluate($id);"
                 },

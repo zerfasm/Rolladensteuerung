@@ -1,4 +1,4 @@
-# Rollladensteuerung für IP-Symcon (Version 1.48)
+# Rollladensteuerung für IP-Symcon (Version 1.49)
 
 Autor: Zerfasm
 
@@ -57,6 +57,8 @@ Neu in 1.45: Sicherheit verbessert. „Nur im Heimnetz erlauben“ und die Sperr
 Neu in 1.46: Sturmschutz und Meldungen. Neue Vorgaben: „Sturm ab Wert“ 2, Wind ab 90 km/h (bestehende Einstellungen bitte prüfen). Eine Ja/Nein-Variable löst immer bei „Ja“ aus. Protokoll und Meldung nennen den Auslöser. Scheitert eine Benachrichtigung, steht das im Protokoll und sie wird bis zu dreimal im Abstand von 1 Minute wiederholt; die Testnachricht zeigt den Fehler an. Nach einem Sturm fahren die Rollläden auch bei Frost wieder hoch.
 
 Neu in 1.47: Kachel der Zentrale aufgeräumt. Lange Schalternamen wie „Weihnachtsbeleuchtung“ überlappen nicht mehr. Die Rollläden nutzen die freie Breite, und Kacheln mit langem Namen werden automatisch breiter. Der Status in der Kachel darf umbrechen und wird nicht mehr nach einer Zeile abgeschnitten.
+
+Neu in 1.49: Knöpfe **„Nach Plan“** (je Rollladen, im Bedienfeld der Zentrale und in der Einzelkachel) und **„Alle nach Plan“** (Zentrale). Sie beenden den Handbetrieb und fahren auf die Position, die nach Wochenplan und Automatik jetzt gilt. Beschattung, Abwesenheit, Frostschutz und offene Fenster werden weiter berücksichtigt. Ein einzelner Rollladen fährt sofort, „Alle nach Plan“ fährt gestaffelt. Geht es nicht (Automatik aus, Bedienung über Symcon gesperrt), ist der Knopf grau und nennt den Grund; welche Rollläden bei „Alle nach Plan“ ausgelassen wurden, steht im Protokoll. Beides gibt es auch über die Variablen „Steuerung“ und „Alle Rollläden“.
 
 Neu in 1.48: Die Rollladen-Kacheln in der Zentrale sehen wieder aus wie in 1.46 (gleiche Breite, einzeiliger Status). Aus 1.47 bleibt nur die behobene Überlappung bei den Schaltern.
 
@@ -215,7 +217,7 @@ Voraussetzung: IP-Symcon ab 7.1 (Kachel-Visualisierung mit HTML-SDK), getestet f
 7. **Beschattung:** Azimut-Bereich der Fassade (Ost ≈ 90°, Süd ≈ 180°, West ≈ 270°) und Sonnenhöhe min/max.
 8. **Schutz, Handbetrieb, Meldungen:** Sperrzeit nach Handbedienung, Tastererkennung, Sturmschutz, Sommerlüften, Reihenfolge beim gestaffelten Fahren, Push.
 
-Unten im Formular gibt es Testknöpfe: Auf, Stopp, Ab, Lüften, Jetzt auswerten, Handbetrieb aufheben.
+Unten im Formular gibt es Testknöpfe: Auf, Stopp, Ab, Lüften, Nach Plan, Jetzt auswerten, Handbetrieb aufheben.
 
 ### 2.3 Visualisierung
 
@@ -230,7 +232,7 @@ So bindest du die Kacheln ein (IP-Symcon 9):
 **Einfachster Weg (ab 1.4):** Unter der Instanz Rollladen-Zentrale gibt es die Variable **„Rollladen-Übersicht“**. Diese Variable (oder einen Link darauf) in die Kategorie legen, die deine Visualisierung anzeigt. Beim Antippen öffnet sich die komplette Übersicht. Die Adresse zum direkten Öffnen im Browser steht im Formular der Zentrale unter „Funk, Protokoll, Meldungen“. Sie enthält einen geheimen Schlüssel, ohne den die Seite nicht aufgeht.
 
 - Die **Zentrale-Kachel** zeigt die Hausübersicht mit animierten Fenstern, das Bedienfeld des ausgewählten Rollladens, Zentraltasten, Schalter und die letzten Ereignisse. Über **„Protokoll öffnen“** wechselt sie in die volle Protokollansicht.
-- Jeden Rollladen kann man zusätzlich einzeln als Kachel einbinden: großes Fenster, Position 0–100 %, Schieberegler, Auf/Stopp/Ab/Lüften, Schalter und letzte Ereignisse.
+- Jeden Rollladen kann man zusätzlich einzeln als Kachel einbinden: großes Fenster, Position 0–100 %, Schieberegler, Auf/Stopp/Ab/Lüften/Nach Plan, Schalter und letzte Ereignisse.
 - Alle Schalter sind zusätzlich normale Variablen und funktionieren auch im WebFront, in der App, in IPSView und in Ablaufplänen.
 
 ---
@@ -269,9 +271,11 @@ Danach zwei Begrenzungen, die nur nach oben korrigieren:
 ROL_MoveTo($id, 40);      // auf 40 % offen (startet Sperrzeit)
 ROL_Up($id); ROL_Down($id); ROL_Stop($id); ROL_Ventilate($id);
 ROL_ClearManual($id);     // Sperrzeit aufheben
+ROL_DriveToPlan($id);     // Handbetrieb beenden und auf die jetzt gültige Position fahren ('' = ok, sonst Grund)
 ROL_Evaluate($id);        // sofort neu auswerten
 
 ROLZ_AllUp($id); ROLZ_AllDown($id); ROLZ_AllStop($id); ROLZ_AllVentilate($id);
+ROLZ_AllToPlan($id);      // alle auf die jetzt gültige Position
 ROLZ_FetchVacations($id); // Ferien neu laden
 $log = json_decode(ROLZ_GetLog($id), true); // Protokoll, neueste zuerst
 ```

@@ -847,6 +847,11 @@
                 },
                 {
                     "type": "Button",
+                    "caption": "Alle nach Plan",
+                    "onClick": "ROLZ_AllToPlan($id);"
+                },
+                {
+                    "type": "Button",
                     "caption": "Jetzt auswerten",
                     "onClick": "ROLZ_Update($id);"
                 },

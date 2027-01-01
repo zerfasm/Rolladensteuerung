@@ -355,6 +355,12 @@ class RollladenZentrale extends IPSModule
         $this->CentralCommand(3);
     }
 
+    /** Alle Rollläden auf die jetzt gültige Position laut Plan und Automatik fahren (beendet den Handbetrieb). */
+    public function AllToPlan()
+    {
+        $this->CentralCommand(4);
+    }
+
     /** Liefert den aktuellen Zustand als JSON (für die Rollläden). */
     public function GetState(): string
     {
@@ -1670,8 +1676,32 @@ class RollladenZentrale extends IPSModule
         return false;
     }
 
+    private function CentralToPlan()
+    {
+        if (!$this->GetValue('Automatik')) {
+            $this->AddLog('Zentrale', 'Alle nach Plan nicht möglich', 'Automatik in der Zentrale ist aus', 'Bedienung', 'Warnung', 'Fahrten');
+            return;
+        }
+        $ok = 0;
+        $skipped = [];
+        foreach ($this->GetShutters() as $id) {
+            $why = ROL_CentralDriveToPlan($id);
+            if ($why === '') {
+                $ok++;
+            } else {
+                $skipped[] = IPS_GetName($id) . ' (' . $why . ')';
+            }
+        }
+        $this->AddLog('Zentrale', 'Alle nach Plan', $ok . ' von ' . ($ok + count($skipped)) . ' Rollläden'
+            . ($skipped ? ', nicht gefahren: ' . implode(', ', $skipped) : ''), 'Bedienung', $skipped ? 'Warnung' : 'erreicht', 'Fahrten');
+    }
+
     private function CentralCommand(int $cmd)
     {
+        if ($cmd === 4) {
+            $this->CentralToPlan();
+            return;
+        }
         $names = ['up', 'stop', 'down', 'vent'];
         $labels = ['Alle auf', 'Stopp alle', 'Alle ab', 'Alle lüften'];
         if (!isset($names[$cmd])) {

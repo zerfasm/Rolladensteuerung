@@ -301,7 +301,7 @@ class Rollladen extends IPSModule
                 return;
             case 'Steuerung':
                 $this->SetValue('Steuerung', (int) $Value);
-                $this->VisuCommand(['up', 'stop', 'down', 'vent'][(int) $Value] ?? '', 0);
+                $this->VisuCommand(['up', 'stop', 'down', 'vent', 'plan'][(int) $Value] ?? '', 0);
                 return;
             case 'Automatik':
             case 'AbwesenheitSchliessen':
@@ -820,7 +820,62 @@ class Rollladen extends IPSModule
         $this->Evaluate();
     }
 
-    /** Befehl aus Kachel oder Steuerungsvariable: up, stop, down, vent, pos, toggle:<Ident>. */
+    /** „Nach Plan“ für diesen Rollladen: Handbetrieb beenden und sofort auf die jetzt gültige Position fahren. Liefert '' oder den Hinderungsgrund. */
+    public function DriveToPlan(): string
+    {
+        return $this->Locked('ROL', function () {
+            $why = $this->DriveToPlanNow(true);
+            $this->Log($why === '' ? 'Nach Plan' : 'Nach Plan nicht gefahren', $why === '' ? (string) $this->GetValue('Status') : $why,
+                'Bedienung', $why === '' ? 'erreicht' : 'Warnung', 'Fahrten');
+            return $why;
+        });
+    }
+
+    /** „Alle nach Plan“ der Zentrale: wie DriveToPlan, aber gestaffelt. Das Ergebnis protokolliert die Zentrale gesammelt. */
+    public function CentralDriveToPlan(): string
+    {
+        return $this->Locked('ROL', function () {
+            return $this->DriveToPlanNow(false);
+        });
+    }
+
+    private function DriveToPlanNow(bool $immediate): string
+    {
+        $why = $this->PlanBlock();
+        if ($why !== '') {
+            return $why; // nichts ändern, auch ein laufender Handbetrieb bleibt
+        }
+        $this->ClearPending();
+        $this->WriteAttributeInteger('ManualUntil', 0);
+        $this->SetValue('Handbetrieb', false);
+        $this->WriteAttributeInteger('Retries', 0);
+        $this->WriteAttributeInteger('LastTarget', -1);
+        $this->EvaluateNow($immediate);
+        $this->NotifyChange();
+        // kein Ziel übernommen: Frostschutz hält unten, Duty Cycle hoch oder Befehl fehlgeschlagen
+        if ($this->ReadAttributeInteger('LastTarget') === -1) {
+            return (string) $this->GetValue('Status');
+        }
+        return $this->ReadAttributeString('LastReason') === 'Aussperrschutz' ? 'Aussperrschutz' : '';
+    }
+
+    /** Warum „Nach Plan“ gerade nicht möglich ist, sonst ''. */
+    private function PlanBlock(): string
+    {
+        if ($this->GetValue('SperreSymcon')) {
+            return 'Bedienung über Symcon gesperrt';
+        }
+        if (!$this->GetValue('Automatik')) {
+            return 'Automatik ist aus';
+        }
+        $state = $this->ControllerState();
+        if ($state === null) {
+            return $this->ControllerOk() ? 'Warte auf Zentrale' : 'Keine Zentrale zugeordnet';
+        }
+        return empty($state['auto']) ? 'Automatik in der Zentrale ist aus' : '';
+    }
+
+    /** Befehl aus Kachel oder Steuerungsvariable: up, stop, down, vent, plan, pos, toggle:<Ident>. */
     public function VisuCommand(string $Cmd, int $Value)
     {
         $this->Locked('ROL', function () use ($Cmd, $Value) {
@@ -845,6 +900,9 @@ class Rollladen extends IPSModule
                 break;
             case 'pos':
                 $this->ManualMove(max(0, min(100, $Value)), 'Bedienung', 'Visualisierung');
+                break;
+            case 'plan':
+                $this->DriveToPlan();
                 break;
             case 'clearManual':
                 $this->ClearManual();
@@ -911,7 +969,8 @@ class Rollladen extends IPSModule
         return (int) ($state['stagger'] ?? 0) * max(0, $index);
     }
 
-    private function EvaluateNow()
+    /** $immediate: „Nach Plan“ an einem einzelnen Rollladen, ohne Staffelung und ohne Zurückstellen bei hohem Duty Cycle. */
+    private function EvaluateNow(bool $immediate = false)
     {
         if (IPS_GetKernelRunlevel() !== KR_READY) {
             return;
@@ -956,7 +1015,7 @@ class Rollladen extends IPSModule
             $this->SetStatusText($reason);
             return;
         }
-        if (!$safety && !empty($state['dutyHigh'])) {
+        if (!$safety && !$immediate && !empty($state['dutyHigh'])) {
             $this->SetStatusText($reason . ' (zurückgestellt: Duty Cycle hoch)');
             return;
         }
@@ -981,7 +1040,7 @@ class Rollladen extends IPSModule
             $this->NotifyChange();
             return;
         }
-        $this->Schedule($target, $reason, 'Automatik', $safety ? 0 : $this->StaggerDelay($state));
+        $this->Schedule($target, $reason, 'Automatik', $safety || $immediate ? 0 : $this->StaggerDelay($state));
     }
 
     /** Timer: verzögerte (gestaffelte) Fahrt ausführen. */
@@ -2612,6 +2671,7 @@ class Rollladen extends IPSModule
             'remaining' => max(0, $this->ReadAttributeInteger('CommandTime') + $this->ReadAttributeInteger('CommandDuration') - time()),
             'auto'     => (bool) $this->GetValue('Automatik'),
             'manual'   => (bool) $this->GetValue('Handbetrieb'),
+            'planBlock' => $this->PlanBlock(),
             'status'   => (string) $this->GetValue('Status'),
             'window'   => $this->WindowState(),
             'error'    => $this->ReadAttributeBoolean('Error'),

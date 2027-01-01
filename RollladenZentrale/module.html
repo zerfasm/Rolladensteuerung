@@ -45,7 +45,11 @@
   .z-small { font-size: 0.75em; opacity: 0.75; min-height: 1.2em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .z-btns { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
   .z-btn { font: inherit; font-weight: 600; min-height: 40px; border-radius: 10px; border: 1px solid rgba(127,127,127,0.4); background: rgba(127,127,127,0.15); color: inherit; cursor: pointer; }
-  .z-btn:active { background: var(--accent-color); color: var(--on-accent-color); }
+  .z-btns.all { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .z-btn.plan { grid-column: 1 / -1; }
+  .z-btn:disabled { opacity: 0.45; cursor: default; }
+  @media (max-width: 560px) { .z-btns.all { grid-template-columns: repeat(4, minmax(0, 1fr)); } .z-btns.all .z-btn:last-child { grid-column: 1 / -1; } }
+  .z-btn:not(:disabled):active { background: var(--accent-color); color: var(--on-accent-color); }
   .z-togs { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17em), 1fr)); gap: 6px; }
   .z-tog { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 36px; font: inherit; font-size: 0.85em; color: inherit; background: rgba(127,127,127,0.12); border: 0; border-radius: 10px; padding: 4px 10px; cursor: pointer; text-align: left; }
   .z-tog > span:first-child { min-width: 0; overflow-wrap: anywhere; text-align: left; }
@@ -87,11 +91,12 @@
   <div class="z-main">
     <div class="z-left">
       <div class="z-grid" id="grid"></div>
-      <div class="z-btns">
+      <div class="z-btns all">
         <button class="z-btn" data-central="0">Alle auf</button>
         <button class="z-btn" data-central="1">Stopp</button>
         <button class="z-btn" data-central="2">Alle ab</button>
         <button class="z-btn" data-central="3">Lüften</button>
+        <button class="z-btn" data-central="4" id="allPlan" title="Alle Rollläden auf die jetzt gültige Position fahren, Handbetrieb beenden">Alle nach Plan</button>
       </div>
       <div class="z-togs" id="globals"></div>
       <div class="z-short">
@@ -261,7 +266,8 @@
       '<div class="z-dwin" data-shape="' + esc(d.shape || 'normal') + '"><div class="z-win' + (d.window === 2 ? ' door' : '') + '"><div class="z-cover" id="d-cover" style="height:' + (100 - d.shown) + '%"></div></div></div>' +
       '<div class="z-big" id="d-pos">' + Math.round(d.shown) + ' % offen</div>' +
       '<input type="range" id="d-slider" min="0" max="100" step="5" value="' + Math.round(d.mv ? d.mv.to : d.pos) + '" aria-label="Position in Prozent" style="width:100%;accent-color:var(--accent-color)">' +
-      '<div class="z-btns"><button class="z-btn" data-c="up">Auf</button><button class="z-btn" data-c="stop">Stopp</button><button class="z-btn" data-c="down">Ab</button><button class="z-btn" data-c="vent">Lüften</button></div>';
+      '<div class="z-btns"><button class="z-btn" data-c="up">Auf</button><button class="z-btn" data-c="stop">Stopp</button><button class="z-btn" data-c="down">Ab</button><button class="z-btn" data-c="vent">Lüften</button>' +
+      '<button class="z-btn plan" data-c="plan"' + (d.planBlock ? ' disabled' : '') + ' title="Auf die jetzt gültige Position fahren, Handbetrieb beenden">Nach Plan' + (d.planBlock ? ': ' + esc(d.planBlock) : '') + '</button></div>';
     if (d.next && d.next.length) {
       h += '<div class="z-next"><span class="h">Nächste Fahrten</span>';
       d.next.forEach(function (n) {
@@ -305,6 +311,9 @@
       g += '<button class="z-tog" data-g="' + esc(t.key) + '" aria-pressed="' + (t.on ? 'true' : 'false') + '"><span>' + esc(t.label) + '</span><span class="z-track"></span></button>';
     });
     document.getElementById('globals').innerHTML = g;
+    var off = (info.toggles || []).some(function (t) { return t.key === 'Automatik' && !t.on; }), ap = document.getElementById('allPlan');
+    ap.disabled = off;
+    ap.textContent = off ? 'Alle nach Plan: Automatik ist aus' : 'Alle nach Plan';
   }
 
   function resClass(r) { return r === 'Fehler' ? 'err' : ((r === 'Warnung' || r === 'gestoppt') ? 'warn' : ''); }

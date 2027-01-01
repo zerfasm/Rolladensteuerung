@@ -92,17 +92,19 @@ trait RollladenHelper
     protected function RegisterAllProfiles(): void
     {
         $this->EnsureIntProfile('ROL.Position', 0, 100, 5, ' %', 'Jalousie');
-        $this->EnsureIntProfile('ROL.Control', 0, 3, 0, '', 'Jalousie', [
+        $this->EnsureIntProfile('ROL.Control', 0, 4, 0, '', 'Jalousie', [
             [0, 'Auf', 'HollowArrowUp'],
             [1, 'Stopp', 'Close'],
             [2, 'Ab', 'HollowArrowDown'],
-            [3, 'Lüften', 'Ventilation']
+            [3, 'Lüften', 'Ventilation'],
+            [4, 'Nach Plan', 'Clock']
         ]);
-        $this->EnsureIntProfile('ROL.Central', 0, 3, 0, '', 'Jalousie', [
+        $this->EnsureIntProfile('ROL.Central', 0, 4, 0, '', 'Jalousie', [
             [0, 'Alle auf', 'HollowArrowUp'],
             [1, 'Stopp', 'Close'],
             [2, 'Alle ab', 'HollowArrowDown'],
-            [3, 'Lüften', 'Ventilation']
+            [3, 'Lüften', 'Ventilation'],
+            [4, 'Alle nach Plan', 'Clock']
         ]);
         $this->EnsureIntProfile('ROL.Motion', 0, 2, 0, '', 'Move', [
             [0, 'Stillstand', ''],
