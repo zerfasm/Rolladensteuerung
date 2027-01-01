@@ -1,4 +1,4 @@
-# Rollladensteuerung für IP-Symcon (Version 1.49)
+# Rollladensteuerung für IP-Symcon (Version 1.50)
 
 Autor: Zerfasm
 
@@ -57,6 +57,8 @@ Neu in 1.45: Sicherheit verbessert. „Nur im Heimnetz erlauben“ und die Sperr
 Neu in 1.46: Sturmschutz und Meldungen. Neue Vorgaben: „Sturm ab Wert“ 2, Wind ab 90 km/h (bestehende Einstellungen bitte prüfen). Eine Ja/Nein-Variable löst immer bei „Ja“ aus. Protokoll und Meldung nennen den Auslöser. Scheitert eine Benachrichtigung, steht das im Protokoll und sie wird bis zu dreimal im Abstand von 1 Minute wiederholt; die Testnachricht zeigt den Fehler an. Nach einem Sturm fahren die Rollläden auch bei Frost wieder hoch.
 
 Neu in 1.47: Kachel der Zentrale aufgeräumt. Lange Schalternamen wie „Weihnachtsbeleuchtung“ überlappen nicht mehr. Die Rollläden nutzen die freie Breite, und Kacheln mit langem Namen werden automatisch breiter. Der Status in der Kachel darf umbrechen und wird nicht mehr nach einer Zeile abgeschnitten.
+
+Neu in 1.50: „Letzte Ereignisse“ in der Zentrale reicht jetzt bis zur Unterkante des Bedienfelds rechts und füllt den Platz mit weiteren Einträgen (mindestens 5). Auf schmalen Bildschirmen bleibt es bei 5 Einträgen.
 
 Neu in 1.49: Knöpfe **„Nach Plan“** (je Rollladen, im Bedienfeld der Zentrale und in der Einzelkachel) und **„Alle nach Plan“** (Zentrale). Sie beenden den Handbetrieb und fahren auf die Position, die nach Wochenplan und Automatik jetzt gilt. Beschattung, Abwesenheit, Frostschutz und offene Fenster werden weiter berücksichtigt. Ein einzelner Rollladen fährt sofort, „Alle nach Plan“ fährt gestaffelt. Geht es nicht (Automatik aus, Bedienung über Symcon gesperrt), ist der Knopf grau und nennt den Grund; welche Rollläden bei „Alle nach Plan“ ausgelassen wurden, steht im Protokoll. Beides gibt es auch über die Variablen „Steuerung“ und „Alle Rollläden“.
 

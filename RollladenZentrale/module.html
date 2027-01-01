@@ -62,13 +62,14 @@
   .z-filter { display: flex; flex-wrap: wrap; gap: 6px; }
   .z-pill { font: inherit; font-size: 0.8em; border-radius: 999px; border: 1px solid rgba(127,127,127,0.4); background: none; color: inherit; padding: 4px 12px; cursor: pointer; min-height: 32px; }
   .z-pill.on { background: var(--accent-color); color: var(--on-accent-color); border-color: var(--accent-color); }
-  .z-log { max-height: 260px; overflow-y: auto; font-size: 0.8em; display: flex; flex-direction: column; }
+  .z-log { flex: 1 0 auto; font-size: 0.8em; display: flex; flex-direction: column; }
   .z-log div { display: grid; grid-template-columns: 110px minmax(180px, max-content) minmax(0, 1fr); gap: 8px; padding: 4px 0; border-bottom: 1px solid rgba(127,127,127,0.2); }
   .z-log .t { opacity: 0.7; white-space: nowrap; }
   .z-log b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .z-table td.nm, .z-table td:first-child { white-space: nowrap; }
   .z-log .e { color: var(--error-color, #d33); }
-  .z-short { padding: 10px 12px; border-radius: 12px; background: rgba(127,127,127,0.1); }
+  @media (max-width: 720px) { .z-log { flex: none; max-height: 260px; overflow-y: auto; } }
+  .z-short { flex: 1 0 auto; display: flex; flex-direction: column; padding: 10px 12px; border-radius: 12px; background: rgba(127,127,127,0.1); }
   .z-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
   .z-link { font: inherit; font-size: 0.85em; color: var(--accent-color); background: none; border: 0; cursor: pointer; padding: 6px 0; }
   .z-full { display: none; flex-direction: column; gap: 10px; }
@@ -284,6 +285,7 @@
     h += '<span class="z-small">Status: ' + esc(d.status) + '</span>';
     el.innerHTML = h;
     fitDetail();
+    fitLog();
     var s = document.getElementById('d-slider');
     s.addEventListener('change', function () { cmd(sel, 'pos', parseInt(s.value, 10)); s.blur(); });
   }
@@ -299,7 +301,23 @@
     win.style.width = Math.round(w) + 'px';
     win.style.height = Math.round(w / r) + 'px';
   }
-  window.addEventListener('resize', fitDetail);
+  window.addEventListener('resize', function () { fitDetail(); fitLog(); });
+
+  // „Letzte Ereignisse“: mindestens 5 Einträge, dann so viele ganze Zeilen, bis der Kasten mit dem Bedienfeld endet.
+  // Die Höhe wird mit 5 Einträgen gemessen, weitere Zeilen füllen nur freien Platz und machen nichts höher.
+  function logRow(e) {
+    return '<div><span class="t">' + esc(e.t) + '</span><b>' + esc(e.name) + '</b><span class="' + (e.result === 'Fehler' ? 'e' : '') + '">' + esc(e.action) + ' · ' + esc(e.reason) + '</span></div>';
+  }
+  function fitLog() {
+    var el = document.getElementById('log'), n = 5;
+    el.innerHTML = logList.slice(0, n).map(logRow).join('') || '<span class="z-small">Keine Einträge.</span>';
+    var bottom = el.getBoundingClientRect().top + el.clientHeight;
+    if (!el.clientHeight || getComputedStyle(el).maxHeight !== 'none') { return; }
+    for (; n < logList.length && n < 60; n++) {
+      el.insertAdjacentHTML('beforeend', logRow(logList[n]));
+      if (el.lastElementChild.getBoundingClientRect().bottom > bottom + 0.5) { el.removeChild(el.lastElementChild); break; }
+    }
+  }
 
   function renderInfo(info) {
     var h = '';
@@ -314,6 +332,7 @@
     var off = (info.toggles || []).some(function (t) { return t.key === 'Automatik' && !t.on; }), ap = document.getElementById('allPlan');
     ap.disabled = off;
     ap.textContent = off ? 'Alle nach Plan: Automatik ist aus' : 'Alle nach Plan';
+    fitLog();
   }
 
   function resClass(r) { return r === 'Fehler' ? 'err' : ((r === 'Warnung' || r === 'gestoppt') ? 'warn' : ''); }
@@ -330,11 +349,7 @@
 
   function renderLog() {
     // kurze Liste in der Hausübersicht
-    var h = '';
-    logList.slice(0, 5).forEach(function (e) {
-      h += '<div><span class="t">' + esc(e.t) + '</span><b>' + esc(e.name) + '</b><span class="' + (e.result === 'Fehler' ? 'e' : '') + '">' + esc(e.action) + ' · ' + esc(e.reason) + '</span></div>';
-    });
-    document.getElementById('log').innerHTML = h || '<span class="z-small">Keine Einträge.</span>';
+    fitLog();
 
     // Filter
     var f = '';
@@ -398,7 +413,8 @@
     sel = parseInt(c.getAttribute('data-id'), 10);
     renderGrid(); renderDetail();
   });
-  setTimeout(fitDetail, 50);
+  setTimeout(function () { fitDetail(); fitLog(); }, 50);
+  if (document.fonts && document.fonts.ready) { document.fonts.ready.then(function () { fitDetail(); fitLog(); }); }
   document.getElementById('detail').addEventListener('click', function (ev) {
     var b = ev.target.closest('[data-c]');
     if (b) { cmd(sel, b.getAttribute('data-c')); return; }
@@ -417,5 +433,5 @@
   document.getElementById('fShutter').addEventListener('change', renderLog);
   document.getElementById('fRange').addEventListener('change', renderLog);
   document.getElementById('openLog').addEventListener('click', function () { document.querySelector('.z-root').classList.add('full'); });
-  document.getElementById('closeLog').addEventListener('click', function () { document.querySelector('.z-root').classList.remove('full'); });
+  document.getElementById('closeLog').addEventListener('click', function () { document.querySelector('.z-root').classList.remove('full'); fitDetail(); fitLog(); });
 </script>
